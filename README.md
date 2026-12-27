@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.1-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/DreamYuande/UnipusAI-Helper?label=Stars&color=yellow"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
   <img alt="jsDelivr 加载量" src="https://img.shields.io/jsdelivr/gh/hy/DreamYuande/UnipusAI-Helper?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue">
 </p>
