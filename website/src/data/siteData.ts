@@ -11,7 +11,7 @@ export const site = {
   license: 'AGPLv3',
   repoUrl: 'https://github.com/DreamYuande/UnipusAI-Helper',
   installUrl:
-    'https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js',
+    'https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js',
   releasesUrl: 'https://github.com/DreamYuande/UnipusAI-Helper/releases',
   issuesUrl: 'https://github.com/DreamYuande/UnipusAI-Helper/issues',
   changelogUrl:

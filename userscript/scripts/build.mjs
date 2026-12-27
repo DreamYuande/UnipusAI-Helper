@@ -20,8 +20,8 @@ const appVersion = pkg.version;
 function buildBanner({ includeExternalUpdateUrls }) {
   const updateUrlLines = includeExternalUpdateUrls
     ? [
-        '// @downloadURL  https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js',
-        '// @updateURL    https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js',
+        '// @downloadURL  https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js',
+        '// @updateURL    https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js',
       ]
     : [];
 
