@@ -4729,7 +4729,7 @@ describe('Issue #82 · banked-cloze block splitting and video-to-next-page tasks
     expect(events).toContain('input');
     expect(events).toContain('blur');
   });
-  it('skips async-rendered page that shows 首次提交时间 after readyTimeoutMs polling', async () => {
+  it('skips async-rendered completed page when its controls are no longer editable', async () => {
     const { win, doc } = createWindow('<div id="app"></div>');
     let polls = 0;
     const orchestrator = new TaskOrchestrator({
@@ -4744,7 +4744,7 @@ describe('Issue #82 · banked-cloze block splitting and video-to-next-page tasks
             <div class="layoutBody-container">
               <div class="question-inputbox">
                 <div class="question-inputbox-header">Write down your answer here.</div>
-                <textarea></textarea>
+                <textarea disabled></textarea>
               </div>
             </div>
             <div class="submit-bar-pc--container-1nNVp">
@@ -4758,6 +4758,68 @@ describe('Issue #82 · banked-cloze block splitting and video-to-next-page tasks
     });
     const result = await orchestrator.solveV2Task({ doc, win, readyTimeoutMs: 2000 });
     expect(result.outcome).toBe('already_done');
+  });
+
+  it('does not skip a completed subpage that is editable again (redo state)', async () => {
+    const { win, doc } = createWindow(`
+      <ul class="layoutHeaderStyle--circleTabsBox-jQdMo">
+        <li><a href="javascript:void(0)" class=" selected  compelet ">1</a></li>
+      </ul>
+      <div class="layoutBody-container">
+        <div class="question-inputbox">
+          <div class="question-inputbox-header">Write your answer again.</div>
+          <textarea id="redo-ta"></textarea>
+        </div>
+      </div>
+      <div class="submit-bar-pc--container-1nNVp">
+        <div class="submit-bar-pc--submit-info-2G09K">
+          <p class="objective-report-info-pc--report-info-obj-2iNVX">最高成绩提交时间：12-24 20:53:19　最高平均分：50</p>
+        </div>
+        <div class="submit-bar-pc--control-btn-3MI5V"><button>提交</button></div>
+      </div>
+    `);
+    const orchestrator = new TaskOrchestrator({
+      config: baseConfig({ api_key: 'k', base_url: 'https://api.test/v1', model: 'm', auto_submit: false }),
+      win,
+      aiClient: {
+        enabled: true,
+        ask: vi.fn(async () => 'Redo answer.'),
+      } as unknown as NonNullable<ConstructorParameters<typeof TaskOrchestrator>[0]>['aiClient'],
+      answerProvider: null,
+      sleepFn: async () => undefined,
+    });
+    const result = await orchestrator.solveV2Task({ doc, win, readyTimeoutMs: 0 });
+    expect(result.outcome).toBe('done');
+    expect((doc.querySelector('#redo-ta') as HTMLTextAreaElement).value).toBe('Redo answer.');
+  });
+
+  it('recognizes enabled native choice controls as editable even when tabs are compelet', () => {
+    const { win, doc } = createWindow(`
+      <ul class="layoutHeaderStyle--circleTabsBox-jQdMo">
+        <li><a href="javascript:void(0)" class=" selected  compelet ">1</a></li>
+        <li><a href="javascript:void(0)" class="null compelet ">2</a></li>
+      </ul>
+      <div class="layoutBody-container">
+        <div class="question-common-abs-choice">
+          <ul>
+            <li><label><input type="radio" name="single-1" value="A"><span>A.</span></label></li>
+            <li><label><input type="radio" name="single-1" value="B"><span>B.</span></label></li>
+          </ul>
+        </div>
+      </div>
+      <div class="submit-bar-pc--container-1nNVp">
+        <div class="submit-bar-pc--submit-info-2G09K">
+          <p class="objective-report-info-pc--report-info-obj-2iNVX">最高成绩提交时间：12-24 20:53:19　最高平均分：50</p>
+        </div>
+        <div class="submit-bar-pc--control-btn-3MI5V"><button>上一题</button><button>提交</button></div>
+      </div>
+    `);
+    const parser = new V2QuestionParser({ win });
+    expect(parser.hasEditableAnswerControls(doc)).toBe(true);
+    expect(parser.isSubmittedAnalysisView(doc)).toBe(false);
+    (doc.querySelector('input[type="radio"]') as HTMLInputElement).disabled = true;
+    (doc.querySelectorAll('input[type="radio"]')[1] as HTMLInputElement).disabled = true;
+    expect(parser.hasEditableAnswerControls(doc)).toBe(false);
   });
 
   it('advances across .headerbar ul.TabsBox a.topTab tabs after completing a pure video tab', async () => {

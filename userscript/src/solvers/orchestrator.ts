@@ -890,6 +890,8 @@ export class TaskOrchestrator {
       const isCurrentSubpageDone = (): boolean => {
         if (this.v2Parser.isSubmittedAnalysisView?.(doc)) return true;
         if (this._retryHint) return false;
+        // 重新作答后的编辑态：`.compelet` 与“最高成绩提交时间”仍会保留，但控件已可操作，不能跳过。
+        if (this.v2Parser.hasEditableAnswerControls?.(doc)) return false;
         const submitInfoText =
           doc.querySelector(
             '[class*="submit-bar-pc--submit-info"], [class*="objective-report-info"], footer, [class*="submit-bar-pc--container"]',

@@ -3076,6 +3076,85 @@ export class V2QuestionParser {
   }
 
   /**
+   * 当前页面是否仍处于可作答（编辑）状态。
+   *
+   * 用于区分「已提交的解析/成绩视图」与 U校园 的「重做编辑态」：
+   * 重新作答后圆点页签仍保留 `.compelet`，页脚仍可能显示“最高成绩提交时间”，
+   * 但选项/输入框与提交按钮已经可以操作，此时不能再按已完成跳过。
+   */
+  hasEditableAnswerControls(doc?: Document | null): boolean {
+    const target = this._doc(doc);
+    if (!target?.body) return false;
+    const excluded = (element: Element): boolean => {
+      if (
+        element.closest(
+          '.popupBox, .questionReplyBox, .video-popup, .ds-discussion-bottom, .discussion-view, .ds-discussion-reply',
+        )
+      ) {
+        return true;
+      }
+      return /评论/.test(element.getAttribute('placeholder') ?? '');
+    };
+    const controlDisabled = (element: Element): boolean => {
+      let node: Element | null = element;
+      let depth = 0;
+      while (node && depth <= 5) {
+        const control = node as HTMLInputElement;
+        if (control.disabled === true || control.readOnly === true) return true;
+        if (node.getAttribute('aria-disabled') === 'true') return true;
+        const className =
+          typeof node.className === 'string' ? node.className : node.getAttribute('class') ?? '';
+        if (
+          /(^|[\s_-])(?:is-)?disabled($|[\s_-])|readonly|read-only|not-allowed|locked/i.test(className)
+        ) {
+          return true;
+        }
+        try {
+          const style = this.win?.getComputedStyle?.(node);
+          if (style && (style.pointerEvents === 'none' || style.cursor === 'not-allowed')) return true;
+        } catch {
+          // ignore
+        }
+        node = node.parentElement;
+        depth += 1;
+      }
+      return false;
+    };
+    const visibleOrWrapped = (element: Element): boolean => {
+      if (isReallyVisible(element, this.win)) return true;
+      const wrapper = element.closest(
+        'label, .ant-radio-wrapper, .ant-checkbox-wrapper, .option, .option-wrap, .option-wrapper, .answer_option, .question-common-abs-choice, .ant-radio, .ant-checkbox',
+      );
+      return Boolean(wrapper && isReallyVisible(wrapper, this.win));
+    };
+
+    const formControls = target.querySelectorAll(
+      'textarea, input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="image"]), select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="radio"], [role="checkbox"], [role="option"], [role="listbox"], [role="slider"], [role="switch"], [role="spinbutton"]',
+    );
+    for (const element of formControls) {
+      if (excluded(element) || controlDisabled(element)) continue;
+      if (visibleOrWrapped(element)) return true;
+    }
+
+    // 无原生表单控件的自定义控件（录音按钮、拖拽卡片、点选卡片等）。
+    const customWidgets = target.querySelectorAll(
+      '.record-icon.button-record, .button-record, .oral-record-btn, .record-btn, .record-button, .option, .option-wrap, .option-wrapper, .answer_option, .banked-options, .fe-scoop, .question-common-abs-scoop, .blank-item, .pc-question-evaluation, .evaluation-slider-reply-component-wrapper_option_item, [class*="sequence-pc-card--item"], .oral-study-sentence, .oral-paragraph-container',
+    );
+    for (const element of customWidgets) {
+      if (excluded(element) || controlDisabled(element)) continue;
+      const native = element.querySelector(
+        'textarea, input:not([type="hidden"]), select, [contenteditable="true"], [role="radio"], [role="checkbox"], [role="textbox"], [role="combobox"]',
+      );
+      if (native) {
+        if (!controlDisabled(native) && visibleOrWrapped(native)) return true;
+        continue;
+      }
+      if (isReallyVisible(element, this.win)) return true;
+    }
+    return false;
+  }
+
+  /**
    * 已提交并停留在「答案解析 / 查看答题小结」视图。
    *
    * 判定口径：存在解析视图证据（`查看答题小结` / `答案解析` / `评分评语`），
