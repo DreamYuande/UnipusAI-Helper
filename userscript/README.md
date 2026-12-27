@@ -1,9 +1,9 @@
 # UnipusAI-Helper · 油猴 / 脚本猫版（Userscript）
 
-把桌面版的核心能力搬进浏览器：**无需 Python、无需 Selenium、无需驱动与本机端口**，安装一个
-`.user.js` 即可在 U 校园 AI 版网页里使用磨砂悬浮工作台完成扫描、批量处理与控分。
+纯浏览器运行的 U校园 AI 版自动化学习助手：**无需 Python、无需 Selenium、无需驱动与本机端口**，安装一个
+`.user.js` 即可在 U校园 AI 版网页里使用磨砂悬浮工作台完成扫描、批量处理与控分。
 
-- 当前版本：`v1.0.0-rc.5`（[更新日志](../CHANGELOG.md)）
+- 当前版本：`v1.0.0-rc.6`（[更新日志](../CHANGELOG.md)）
 - 成品文件：`dist/unipus-ai-helper.user.js`（构建产物，直接安装这个文件）
 - 源码目录：`userscript/`（TypeScript + esbuild + vitest）
 
@@ -65,8 +65,7 @@ Chrome / Edge 需先在扩展详情页打开「允许访问文件 URL」，然�
   设置页内置「测试接口」一键连通性检测。
 - **虚拟麦克风注入**：把题目原声或 TTS 合成音频写入 `MediaStream`，直接喂给网页录音器，
   无需真实麦克风、无需系统级虚拟声卡。
-- **浏览器内在线 STT / TTS**：听力与视频转写走浏览器内的 STT HTTP 接口（支持腾讯云 ASR、
-  DeepSeek ASR、OpenAI 兼容 Whisper / SenseVoice / Groq），主观口语题走 TTS（OpenAI
+- **浏览器内在线 STT / TTS**：听力与视频转写走浏览器内的 STT HTTP 接口（支持 DeepSeek ASR、腾讯云 ASR、Cloudflare Workers AI、OpenAI 兼容 Whisper / SenseVoice / Groq；AI 与 STT 均为 DeepSeek 官方接口时，STT Key 留空可复用大模型 API Key），主观口语题走 TTS（OpenAI
   兼容或自定义 HTTP）合成后注入，省去本地 FFmpeg 与 Whisper 安装。
 - **跨页断点续跑**：目录页与播放器页是两次整页加载，运行态写入 `GM_setValue` 会话；
   完成后自动取消勾选，停止后保留剩余选择，重新「批量处理勾选」即从断点继续。
@@ -79,20 +78,19 @@ Chrome / Edge 需先在扩展详情页打开「允许访问文件 URL」，然�
 - **配置导入导出**：设置页可一键导出 / 导入 JSON（含 API、STT/TTS、控分、跳过策略等），
   方便多设备同步与备份。
 
-### 与 Python 桌面版的对照
+### 特性一览
 
-| 能力 | Python 桌面版 | 浏览器 Userscript 版 |
-| --- | --- | --- |
-| 运行环境 | 需 Python、Selenium、Edge/Chrome 驱动 | 只需浏览器 + 脚本管理器 |
-| 界面 | PySide6 / QML 独立窗口 | 页面内 Shadow DOM 悬浮工作台 |
-| 虚拟麦克风 | 系统级音频设备 / 浏览器注入脚本 | **纯浏览器**注入 `MediaStream`（`window.__ucRec`） |
-| 听力 / 视频转写 | 本地 FFmpeg + Whisper | **在线 STT 接口**（浏览器内直连，无本地依赖） |
-| 口语作答 | 本地 TTS + 虚拟麦克风 | **在线 TTS**（OpenAI 兼容 / 自定义 HTTP）后注入麦克风 |
-| 教材图片 | 截图 + 本地文件 | **图片直取**：直接读取页面图片并转为 data URL 交给多模态模型，无需落盘/截图工具 |
-| 跨页续跑 | 进程内状态 + `config.json` | `GM_setValue` 会话 + 标签页心跳独占 |
-| 配置存储 | `config.json` | `GM_getValue('unipus.config.v1')`（可导出 JSON） |
-| 官方答案接口 | 支持 | 支持（同一套 `answer_api_*` 参数） |
-| 登录态 | 浏览器 Cookie / `token_full` | 自动读取网页实时 JWT |
+| 能力 | 说明 |
+| --- | --- |
+| 运行环境 | 仅需浏览器 + 脚本管理器，无需 Python / Selenium / 驱动 |
+| 界面 | 页面内 Shadow DOM 磨砂悬浮工作台，支持浅 / 深色主题 |
+| 虚拟麦克风 | **纯浏览器**注入 `MediaStream`（`window.__ucRec`），无需虚拟声卡 |
+| 听力 / 视频转写 | **在线 STT 接口**（DeepSeek ASR、腾讯云 ASR、Cloudflare Workers AI、OpenAI 兼容），长音频自动分片，无需本地 FFmpeg / Whisper |
+| 口语作答 | **在线 TTS**（OpenAI 兼容 / 自定义 HTTP）合成后注入麦克风 |
+| 教材图片 | **图片直取**：直接读取页面图片并转为 data URL 交给多模态模型，无需落盘 / 截图工具 |
+| 跨页续跑 | `GM_setValue` 会话 + 标签页心跳独占，断点续跑 |
+| 连接复用 | AI 与 STT 均为 DeepSeek 官方接口时，STT Key 留空即可复用上方 API Key |
+| 配置存储 | `GM_getValue('unipus.config.v1')`（可导出 JSON） |
 
 ---
 
@@ -151,7 +149,7 @@ Chrome / Edge 需先在扩展详情页打开「允许访问文件 URL」，然�
 | 官方答案 | `answer_api_enabled` / `answer_api_host` / `answer_api_secret` / `answer_api_open_id` / `answer_api_timeout` | 官方答案接口（默认开启；Host 留空时使用内置默认 `ucontent.unipus.cn`） |
 | 官方答案 | `answer_api_cache` | 本地缓存命中结果，加速重复题目 |
 | 控分 | `target_accuracy` / `score_threshold` / `record_score_threshold` / `skip_record_mode` | 见上文「目标正确率控分」 |
-| 语音 | `stt_enabled` / `stt_engine`(`openai`/`tencent`/`deepseek`) / `stt_base_url` / `stt_api_key` / `stt_model` | 浏览器内在线语音转写：OpenAI 兼容、腾讯云 ASR、DeepSeek ASR（`/v1/tools/asr`，自动识别语种，无需模型名，长音频按 110 秒切片上传） |
+| 语音 | `stt_enabled` / `stt_engine`(`openai`/`tencent`/`deepseek`/`cloudflare`) / `stt_base_url` / `stt_api_key` / `stt_model` / `stt_cloudflare_account_id` | 浏览器内在线语音转写：OpenAI 兼容、腾讯云 ASR、DeepSeek ASR（官方接口 `/v1/tools/asr`，长音频按 110 秒切片）、Cloudflare Workers AI（整段上传，默认模型 `@cf/openai/whisper-large-v3-turbo`）。AI 与 STT 均为 DeepSeek 官方接口（`https://api.deepseek.com`）时，`stt_api_key` 留空会复用上方 `api_key`；独立 STT Key 优先，第三方代理不复用 |
 | 语音 | `tts_engine`(`off`/`openai`/`custom`) / `tts_base_url` / `tts_api_key` / `tts_model` / `tts_voice` / `tts_custom_url` | 口语作答合成 |
 | 行为 | `auto_submit` / `video_playback_rate` / `exclude_ungraded` / `vocab_record_enabled` | 自动提交、视频倍速、排除不计分、词汇题逐词录音（关闭=只翻页不录音） |
 | 高级 | `token_full` / `debug_mode` | 手动粘贴登录 token、显示调试日志 |
@@ -265,12 +263,12 @@ userscript/
 跨页续跑使用标签页心跳独占，同一时间只允许一个标签页跑同一批次；关闭旧标签页或等其结束。
 
 **Q：需要 Python 或浏览器驱动吗？**
-不需要。Userscript 版完全跑在浏览器内；桌面版才是 Python + Selenium。
+不需要。本仓库现在仅维护油猴脚本版，完全跑在浏览器内，无需安装任何本地程序或驱动。
 
 ---
 
 ## 九、相关文档
 
-- 桌面版说明：仓库根目录 `README.md`
+- 项目主页：仓库根目录 `README.md`
 - 变更记录：`CHANGELOG.md`
 - 许可证：AGPL-3.0-or-later

@@ -5,7 +5,6 @@ import { BentoArchitecture } from './components/BentoArchitecture';
 import { InteractiveLabs } from './components/InteractiveLabs';
 import { QuestionMatrix } from './components/QuestionMatrix';
 import { InstallGuide } from './components/InstallGuide';
-import { EditionComparison } from './components/EditionComparison';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import { ScrollProgressBar } from './components/ScrollReveal';
@@ -85,21 +84,10 @@ export default function App() {
             </Slide>
 
             <Slide
-              id="compare"
+              id="faq"
               index={5}
               enabled={enabled}
               active={activeIndex === 5}
-              className="light-tint-bg border-t border-[#0F172A]/[0.06]"
-              labelledBy="compare-title"
-            >
-              <EditionComparison />
-            </Slide>
-
-            <Slide
-              id="faq"
-              index={6}
-              enabled={enabled}
-              active={activeIndex === 6}
               className="border-t border-[#0F172A]/[0.06] bg-white"
               labelledBy="faq-title"
             >

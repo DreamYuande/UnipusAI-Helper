@@ -4,7 +4,7 @@ import { site } from '../data/siteData';
 
 /**
  * The hero's only visual: a quiet browser viewport with the real, playable
- * frosted workbench floating above a softly blurred U 校园 page.
+ * frosted workbench floating above a softly blurred U校园 page.
  */
 export function InteractiveWorkbench() {
   return (

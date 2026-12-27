@@ -5,9 +5,8 @@
 
 export const site = {
   name: 'UnipusAI-Helper',
-  version: 'v1.0.0-rc.5',
-  versionLabel: 'v1.0.0-rc.5',
-  desktopVersion: 'v3.9.23',
+  version: 'v1.0.0-rc.6',
+  versionLabel: 'v1.0.0-rc.6',
   license: 'AGPLv3',
   repoUrl: 'https://github.com/DreamYuande/UnipusAI-Helper',
   installUrl:
@@ -31,14 +30,13 @@ export const navItems = [
   { label: '控分', href: '#labs' },
   { label: '题型', href: '#questions' },
   { label: '安装', href: '#install' },
-  { label: '对比', href: '#compare' },
   { label: '问答', href: '#faq' },
 ] as const;
 
 export const heroCopy = {
-  status: 'Userscript v1.0.0-rc.5',
+  status: 'Userscript v1.0.0-rc.6',
   titleLineOne: 'UnipusAI-Helper',
-  titleLineTwoBefore: 'U 校园全自动',
+  titleLineTwoBefore: 'U校园全自动',
   titleGradient: '学习助手',
   titleLineTwoAfter: '',
   subtitle: '把繁琐的题目交给它，把时间还给自己。',
@@ -54,8 +52,8 @@ export interface ReadmeBadge {
 
 export const readmeBadges: readonly ReadmeBadge[] = [
   {
-    alt: 'Userscript v1.0.0-rc.5',
-    src: 'https://img.shields.io/badge/userscript-v1.0.0--rc.4-007AFF',
+    alt: 'Userscript v1.0.0-rc.6',
+    src: 'https://img.shields.io/badge/userscript-v1.0.0--rc.6-007AFF',
     href: site.releasesUrl,
   },
   {
@@ -65,11 +63,11 @@ export const readmeBadges: readonly ReadmeBadge[] = [
   },
   {
     alt: 'Release 下载量',
-    src: 'https://img.shields.io/github/downloads/YSJohnson/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen',
+    src: 'https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen',
   },
   {
     alt: 'jsDelivr 加载量',
-    src: 'https://img.shields.io/jsdelivr/gh/hy/YSJohnson/UnipusAI-Helper?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue',
+    src: 'https://img.shields.io/jsdelivr/gh/hy/DreamYuande/UnipusAI-Helper?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue',
   },
 ];
 
@@ -151,70 +149,6 @@ export const sourceBuildCommands = [
   'npm install',
   'npm run build',
 ] as const;
-
-export const desktopCommands = {
-  windows: [
-    'git clone https://github.com/DreamYuande/UnipusAI-Helper.git',
-    'cd UnipusAI-Helper',
-    'py -m venv .venv',
-    '.venv\\Scripts\\python.exe -m pip install -r requirements.txt',
-    '.venv\\Scripts\\python.exe UnipusAI_Helper.py',
-  ],
-  macos: [
-    'git clone https://github.com/DreamYuande/UnipusAI-Helper.git',
-    'cd UnipusAI-Helper',
-    'bash scripts/UnipusAI-Helper.command',
-  ],
-} as const;
-
-export const desktopScreenshot = {
-  src: './images/desktop-1.png',
-  width: 1601,
-  height: 1089,
-  alt: 'UnipusAI-Helper Python 桌面版工作台',
-  caption: 'Python 桌面版工作台',
-} as const;
-
-/* --------------------------------------------------------------- comparison */
-
-export interface ComparisonRow {
-  label: string;
-  js: string;
-  python: string;
-}
-
-export const comparisonRows: ComparisonRow[] = [
-  {
-    label: '定位',
-    js: '唯一主线，零门槛',
-    python: '维护模式（离线语音专用）',
-  },
-  {
-    label: '环境',
-    js: '仅浏览器 + 脚本管理器',
-    python: 'Python + Selenium + 驱动',
-  },
-  {
-    label: '界面',
-    js: '网页内磨砂悬浮窗',
-    python: '独立桌面窗口',
-  },
-  {
-    label: '音视频与口语',
-    js: '虚拟麦克风 / 在线 TTS',
-    python: '本地 Whisper / Edge-TTS',
-  },
-  {
-    label: '教材图片',
-    js: '页面图片直取多模态',
-    python: '截图 + 本地文件',
-  },
-  {
-    label: '排查反馈',
-    js: '一键导出脱敏结构',
-    python: '运行日志与本地输出',
-  },
-];
 
 /* ----------------------------------------------------------------- coverage */
 
@@ -314,7 +248,7 @@ export const faqItems: FaqItem[] = [
     id: 'not-visible',
     question: '装了脚本但页面没有出现悬浮工作台？',
     answer:
-      '先在扩展详情页开启「允许用户脚本」，再刷新 U 校园；也可以从脚本菜单重新显示工作台。',
+      '先在扩展详情页开启「允许用户脚本」，再刷新 U校园；也可以从脚本菜单重新显示工作台。',
   },
   {
     id: 'v3-no-response',
@@ -332,7 +266,7 @@ export const faqItems: FaqItem[] = [
     id: 'speech',
     question: '听力转写与无样音口语怎么处理？',
     answer:
-      '自带样音的跟读会直接注入原声；听力转写与自由口语需在进阶设置配置 STT / TTS，未配置会安全跳过。',
+      '自带样音的跟读会直接注入原声；听力转写与自由口语需在进阶设置配置 STT / TTS，未配置会安全跳过。AI 与 STT 均为 DeepSeek 官方接口时，STT Key 留空即可复用上方 API Key。',
   },
   {
     id: 'privacy',
@@ -350,6 +284,10 @@ export interface Acknowledgement {
 }
 
 export const acknowledgements: Acknowledgement[] = [
+  {
+    name: 'YSJohnson（上游原作者）',
+    href: 'https://github.com/YSJohnson/UnipusAI-Helper',
+  },
   {
     name: 'UnipusAI',
     href: 'https://github.com/Zzj-klwgxdz/UnipusAI',

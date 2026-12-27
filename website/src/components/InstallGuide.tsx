@@ -45,7 +45,7 @@ const STEPS = [
     num: '04',
     short: '去授权',
     title: '跨源授权并生效',
-    summary: '放行域名并打开 U 校园',
+    summary: '放行域名并打开 U校园',
   },
 ] as const;
 
@@ -538,7 +538,7 @@ export function InstallGuide() {
                       rel="noreferrer noopener"
                       className="primary-button btn-shine inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-5 text-[14.5px] font-semibold"
                     >
-                      打开 U 校园验证生效
+                      打开 U校园验证生效
                       <ArrowUpRight className="h-4 w-4" strokeWidth={2} />
                     </a>
                   </div>

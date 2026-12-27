@@ -1,4 +1,4 @@
-const slideLabels = ['首页', '特性', '控分', '题型', '安装', '对比', '问答'];
+const slideLabels = ['首页', '特性', '控分', '题型', '安装', '问答'];
 
 interface SlideNavDotsProps {
   activeIndex: number;

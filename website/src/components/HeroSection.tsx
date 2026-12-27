@@ -85,7 +85,7 @@ export function HeroSection({ onNavigate }: HeroSectionProps) {
             >
               <span className="block whitespace-nowrap">{site.name}</span>
               <span className="mt-1.5 block whitespace-nowrap text-[27px] min-[390px]:text-[31px] sm:text-[38px] xl:text-[42px]">
-                U 校园全自动
+                U校园全自动
                 <span className="bg-gradient-to-r from-[#0055FF] via-[#007AFF] to-[#06B6D4] bg-clip-text text-transparent">
                   学习助手
                 </span>

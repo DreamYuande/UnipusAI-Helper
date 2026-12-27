@@ -41,9 +41,9 @@ declare global {
 
 const VERSION = (() => {
   try {
-    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0-rc.5';
+    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0-rc.6';
   } catch {
-    return '1.0.0-rc.5';
+    return '1.0.0-rc.6';
   }
 })();
 

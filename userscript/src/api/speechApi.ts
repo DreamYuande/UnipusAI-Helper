@@ -53,6 +53,7 @@ export interface SynthDeps {
 const AUDIO_REFERER = 'https://ucontent.unipus.cn/';
 
 const DEEPSEEK_ASR_DEFAULT_BASE = 'https://api.deepseek.com';
+const DEEPSEEK_OFFICIAL_HOST = 'api.deepseek.com';
 const DEEPSEEK_ASR_SEGMENT_SECONDS = 110;
 const DEEPSEEK_ASR_MAX_ATTEMPTS = 3;
 const DEEPSEEK_ASR_RETRY_DELAY_MS = 1200;
@@ -142,6 +143,31 @@ function baseUrlOf(value: unknown): string {
 function authHeaders(apiKey: unknown): Record<string, string> {
   const key = String(apiKey ?? '').trim();
   return key ? { Authorization: `Bearer ${key}` } : {};
+}
+
+/** 是否为 DeepSeek 官方 HTTPS 接口地址（不接受第三方代理或伪造子域）。 */
+export function isDeepSeekOfficialBaseUrl(value: unknown): boolean {
+  const raw = String(value ?? '').trim();
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && url.hostname.toLowerCase() === DEEPSEEK_OFFICIAL_HOST;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 大模型与语音转写是否都走 DeepSeek 官方接口。
+ * STT 地址留空时默认使用官方接口；任何一侧是第三方地址都不复用 Key。
+ */
+export function canReuseDeepSeekOfficialKey(config: Partial<UserConfig>): boolean {
+  const sttBase = String(config.stt_base_url ?? '').trim();
+  return (
+    config.stt_engine === 'deepseek' &&
+    isDeepSeekOfficialBaseUrl(config.base_url) &&
+    (!sttBase || isDeepSeekOfficialBaseUrl(sttBase))
+  );
 }
 
 function decodeErrorText(response: SpeechTransportResponse): string {
@@ -619,7 +645,7 @@ export class AudioTranscriber {
           String(config.stt_tencent_secret_key ?? '').trim(),
       );
     } else if (engine === 'deepseek') {
-      this.enabled = Boolean(config.stt_enabled && String(config.stt_api_key ?? '').trim());
+      this.enabled = Boolean(config.stt_enabled && this._deepseekAsrKey());
     } else if (engine === 'cloudflare') {
       this.enabled = Boolean(
         config.stt_enabled &&
@@ -934,6 +960,14 @@ export class AudioTranscriber {
     return /\/v1$/i.test(base) ? `${base}/tools/asr` : `${base}/v1/tools/asr`;
   }
 
+  /** 优先使用独立 STT Key；仅官方 AI + 官方 ASR 且未填写独立 Key 时复用官方大模型 Key。 */
+  private _deepseekAsrKey(): string {
+    const ownKey = String(this._config.stt_api_key ?? '').trim();
+    if (ownKey) return ownKey;
+    if (!canReuseDeepSeekOfficialKey(this._config)) return '';
+    return String(this._config.api_key ?? '').trim();
+  }
+
   private _buildDeepSeekFormData(wavBytes: ArrayBuffer): FormData {
     if (typeof FormData === 'undefined') {
       throw new Error('当前环境不支持 multipart/form-data');
@@ -950,7 +984,7 @@ export class AudioTranscriber {
   /** 上传单个 WAV 分片；成功返回文本（可为空串），失败返回 null。 */
   private async _transcribeDeepSeekChunk(wavBytes: ArrayBuffer): Promise<string | null> {
     const url = this._deepseekAsrUrl();
-    const headers = authHeaders(this._config.stt_api_key);
+    const headers = authHeaders(this._deepseekAsrKey());
     for (let attempt = 0; attempt < DEEPSEEK_ASR_MAX_ATTEMPTS; attempt += 1) {
       const response = await this._transport({
         url,

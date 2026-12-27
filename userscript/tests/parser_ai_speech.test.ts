@@ -36,7 +36,7 @@ import {
   fetchCloudflareQuota,
   type SpeechTransport,
 } from '../src/api/speechApi';
-import { QuestionType, type Question } from '../src/types/models';
+import { QuestionType, type Question, type UserConfig } from '../src/types/models';
 
 // --------------------------------------------------------------------------- //
 // helpers
@@ -1286,6 +1286,69 @@ describe('AudioTranscriber', () => {
       'https://proxy.test/custom/v1/tools/asr',
       'https://api.deepseek.com/v1/tools/asr',
     ]);
+  });
+
+  it('reuses the official DeepSeek AI key only for official DeepSeek ASR when STT Key is blank', async () => {
+    const postUrls: string[] = [];
+    const postAuths: string[] = [];
+    const transport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') {
+        return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      }
+      postUrls.push(request.url);
+      postAuths.push(String(request.headers.Authorization ?? ''));
+      return { status: 200, text: JSON.stringify({ text: 'ok' }) };
+    };
+    const make = (overrides: Partial<UserConfig>) =>
+      new AudioTranscriber(
+        {
+          base_url: 'https://api.deepseek.com/v1',
+          api_key: 'sk-official-ai',
+          stt_enabled: true,
+          stt_engine: 'deepseek',
+          stt_base_url: 'https://api.deepseek.com/v1',
+          stt_api_key: '',
+          ...overrides,
+        },
+        { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer] },
+      );
+
+    const blankStt = make({ stt_api_key: '   ' });
+    expect(blankStt.enabled).toBe(true);
+    await expect(blankStt.transcribe('https://a.test/reuse.mp3')).resolves.toBe('ok');
+
+    const blankSttBase = make({ stt_base_url: '' });
+    expect(blankSttBase.enabled).toBe(true);
+    await expect(blankSttBase.transcribe('https://a.test/reuse-default.mp3')).resolves.toBe('ok');
+
+    const ownSttKey = make({ stt_api_key: 'sk-own-stt' });
+    await expect(ownSttKey.transcribe('https://a.test/own.mp3')).resolves.toBe('ok');
+
+    expect(postUrls).toEqual([
+      'https://api.deepseek.com/v1/tools/asr',
+      'https://api.deepseek.com/v1/tools/asr',
+      'https://api.deepseek.com/v1/tools/asr',
+    ]);
+    expect(postAuths).toEqual([
+      'Bearer sk-official-ai',
+      'Bearer sk-official-ai',
+      'Bearer sk-own-stt',
+    ]);
+
+    const blockedOverrides: Array<Partial<UserConfig>> = [
+      { base_url: 'https://proxy.test/v1' },
+      { base_url: 'http://api.deepseek.com/v1' },
+      { base_url: 'https://api.deepseek.com.evil.test/v1' },
+      { stt_base_url: 'https://proxy.test/v1' },
+      { stt_base_url: 'http://api.deepseek.com/v1' },
+      { stt_base_url: 'https://api.deepseek.com.evil.test/v1' },
+    ];
+    for (const overrides of blockedOverrides) {
+      const transcriber = make(overrides);
+      expect(transcriber.enabled).toBe(false);
+      await expect(transcriber.transcribe('https://a.test/blocked.mp3')).resolves.toBe('');
+    }
+    expect(postUrls).toHaveLength(3);
   });
 
   it('retries DeepSeek ASR on 429/503/504/408 and aborts on non-retryable errors', async () => {

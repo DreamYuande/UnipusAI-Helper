@@ -17,6 +17,6 @@
 
 - [ ] 本次改动聚焦单一主题，未夹带无关重构或顺手格式化
 - [ ] 已在本地运行全部离线测试且全部通过：
-  - `python -m unittest discover -s tests -p "test_*.py" -v`
-- [ ] 如为 Bug 修复或新增逻辑，已优先在 `tests/` 对应现有测试文件中补充离线单元测试用例（无对应文件时再新建 `tests/test_*.py`；纯文档/文案/样式改动可跳过）
+  - `npm --prefix userscript run check`
+- [ ] 如为 Bug 修复或新增逻辑，已优先在 `userscript/tests/` 对应现有测试文件中补充离线单元测试用例（无对应文件时再新建 `userscript/tests/*.test.ts`；纯文档/文案/样式改动可跳过）
 - [ ] 已逐行复核代码逻辑，确认未引入回归或破坏既有行为

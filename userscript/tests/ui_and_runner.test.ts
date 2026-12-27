@@ -6137,6 +6137,56 @@ describe('AppRunner · v3 content iframe readiness', () => {
     ui.destroy();
   });
 
+  it('shows the DeepSeek key reuse hint only when both official endpoints are active', () => {
+    const { win, doc } = createWindow('<!doctype html><html><body></body></html>');
+    const runner = new FakeRunner(
+      makeSnapshot({
+        config: makeConfig({
+          base_url: 'https://api.deepseek.com/v1',
+          api_key: 'sk-official-ai',
+          stt_enabled: true,
+          stt_engine: 'deepseek',
+          stt_base_url: 'https://api.deepseek.com/v1',
+          stt_api_key: '',
+        }),
+      }),
+    );
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    const field = (name: string) =>
+      shadow.querySelector<HTMLInputElement>(`[data-field="${name}"]`)!;
+    const sttKeyRow = field('stt_api_key').closest<HTMLElement>('.uph-field')!;
+    const hint = sttKeyRow.querySelector<HTMLElement>('.uph-field-hint')!;
+    expect(sttKeyRow.hidden).toBe(false);
+    expect(field('stt_api_key').placeholder).toContain('复用上方 DeepSeek 官方 API Key');
+    expect(hint.hidden).toBe(false);
+    expect(hint.textContent).toContain('留空即可复用');
+
+    const setInput = (name: string, value: string) => {
+      const input = field(name);
+      input.value = value;
+      input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    };
+    setInput('stt_base_url', 'https://proxy.test/v1');
+    expect(field('stt_api_key').placeholder).toBe('');
+    expect(hint.hidden).toBe(true);
+    setInput('stt_base_url', 'https://api.deepseek.com/v1');
+    setInput('base_url', 'https://proxy.test/v1');
+    expect(field('stt_api_key').placeholder).toBe('');
+    expect(hint.hidden).toBe(true);
+    setInput('base_url', 'https://api.deepseek.com/v1');
+    expect(field('stt_api_key').placeholder).toContain('复用上方 DeepSeek 官方 API Key');
+    setInput('api_key', '');
+    expect(field('stt_api_key').placeholder).toBe('');
+    expect(hint.hidden).toBe(true);
+    setInput('api_key', 'sk-official-ai');
+    setInput('stt_api_key', 'sk-own-stt');
+    expect(hint.hidden).toBe(true);
+    setInput('stt_api_key', '');
+    expect(hint.hidden).toBe(false);
+    ui.destroy();
+  });
+
   it('clears previous API keys when switching AI/STT/TTS presets to a different service origin', async () => {
     const { win, doc } = createWindow();
     const runner = new AppRunner({

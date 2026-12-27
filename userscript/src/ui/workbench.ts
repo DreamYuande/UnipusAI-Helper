@@ -24,6 +24,7 @@ import { parseTargetAccuracy } from '../core/accuracyControl';
 import { validateAnswerApiHost } from '../api/answerApi';
 import type { ApiTestResult, FetchModelsResult } from '../api/aiClient';
 import {
+  canReuseDeepSeekOfficialKey,
   CLOUDFLARE_ASR_DEFAULT_MODEL,
   CLOUDFLARE_DAILY_NEURON_LIMIT,
   cloudflareQuotaWindow,
@@ -1964,7 +1965,12 @@ export class WorkbenchUI {
       'stt_base_url',
       this._textWithPlaceholder('stt_base_url', 'https://api.example.com/v1'),
     );
-    this._secretRow(body, 'STT Key', 'stt_api_key');
+    this._secretRow(
+      body,
+      'STT Key',
+      'stt_api_key',
+      'AI 与 STT 均为 DeepSeek 官方接口时，留空可复用上方 API Key',
+    );
     this._field(
       body,
       'STT 模型',
@@ -2894,6 +2900,22 @@ export class WorkbenchUI {
     if (modelInput) {
       modelInput.placeholder = isCloudflare ? CLOUDFLARE_ASR_DEFAULT_MODEL : 'whisper-1';
     }
+    const current = this._collectSettings();
+    const reuseDeepSeekKey =
+      canReuseDeepSeekOfficialKey(current) &&
+      Boolean(String(current.api_key ?? '').trim()) &&
+      !String(current.stt_api_key ?? '').trim();
+    const sttKeyInput = this._fields.get('stt_api_key') as HTMLInputElement | undefined;
+    if (sttKeyInput) {
+      sttKeyInput.placeholder = reuseDeepSeekKey ? '留空将复用上方 DeepSeek 官方 API Key' : '';
+      const hint = sttKeyInput.closest('.uph-field')?.querySelector<HTMLElement>('.uph-field-hint');
+      if (hint) {
+        hint.textContent = reuseDeepSeekKey
+          ? '已检测到 DeepSeek 官方 AI 接口：留空即可复用上方 API Key，无需重复填写'
+          : '在 AI 与 STT 均为 DeepSeek 官方接口时，留空可复用上方 API Key';
+        hint.hidden = !reuseDeepSeekKey;
+      }
+    }
     for (const f of [
       'stt_tencent_app_id',
       'stt_tencent_secret_id',
@@ -3083,7 +3105,7 @@ export class WorkbenchUI {
       },
       cloud_deepseek: {
         patch: { stt_enabled: true, stt_engine: 'deepseek', stt_base_url: 'https://api.deepseek.com/v1', stt_model: '' },
-        note: '已切换 DeepSeek ASR（请填写 STT Key，自动识别语种，无需模型名）',
+        note: '已切换 DeepSeek ASR（自动识别语种，无需模型名；AI 与 STT 均为 DeepSeek 官方时留空 Key 即可复用）',
       },
       cloud_cloudflare: {
         patch: { stt_enabled: true, stt_engine: 'cloudflare', stt_model: CLOUDFLARE_ASR_DEFAULT_MODEL },
@@ -3662,6 +3684,7 @@ export class WorkbenchUI {
       target.dataset.field === 'stt_cloudflare_account_id' ||
       target.dataset.field === 'stt_api_key'
     ) {
+      if (target.dataset.field === 'stt_api_key') this._syncSpeechFieldVisibility();
       // 编辑 Cloudflare 凭证时只刷新面板有效性（使「刷新」按钮可用/禁用），不自动发请求。
       if (this._quotaBox && !this._quotaBox.hidden) {
         const key = `${this._fieldValue('stt_cloudflare_account_id').trim()}|${this._fieldValue('stt_api_key').trim()}`;
@@ -3679,12 +3702,18 @@ export class WorkbenchUI {
       return;
     }
     if (
+      target.dataset.field === 'api_key' ||
+      target.dataset.field === 'stt_base_url' ||
       target.dataset.field === 'model' ||
       target.dataset.field === 'base_url' ||
       target.dataset.field === 'reasoning_effort' ||
       target.dataset.field === 'max_tokens'
     ) {
-      this._syncReasoningControls(this._collectSettings());
+      const config = this._collectSettings();
+      if (target.dataset.field !== 'api_key' && target.dataset.field !== 'stt_base_url') {
+        this._syncReasoningControls(config);
+      }
+      this._syncSpeechFieldVisibility();
       return;
     }
     if (role === 'log-filter') {
