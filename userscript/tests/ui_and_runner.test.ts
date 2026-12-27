@@ -44,6 +44,10 @@ import {
 import { PANEL_HOST_ID, PANEL_STORAGE_KEY, WorkbenchUI } from '../src/ui/workbench';
 import type { WorkbenchRunner } from '../src/ui/workbench';
 import type { CatalogTask, UserConfig } from '../src/types/models';
+import {
+  CLOUDFLARE_ASR_DEFAULT_MODEL,
+  type CloudflareQuotaResult,
+} from '../src/api/speechApi';
 
 // --------------------------------------------------------------------------- //
 // helpers
@@ -295,6 +299,7 @@ class FakeRunner implements WorkbenchRunner {
     apiTests: 0,
     clearCache: 0,
     fetchModels: [] as Array<{ base_url?: string; api_key?: string }>,
+    cloudflareQuota: [] as Array<{ accountId: string; apiKey: string }>,
     clearLogs: 0,
     startStudy: [] as Array<{
       minutes: number;
@@ -314,6 +319,19 @@ class FakeRunner implements WorkbenchRunner {
     models: ['model-a', 'model-b'],
     status: '已拉取 2 个模型',
   };
+  /** 「查询 Cloudflare 额度」的假返回。 */
+  cloudflareQuotaResult: CloudflareQuotaResult = {
+    ok: true,
+    usedNeurons: 1234.5,
+    limitNeurons: 10000,
+    remainingNeurons: 8765.5,
+    exhausted: false,
+    periodDate: '2026-12-27',
+    resetAt: '2026-12-28T00:00:00.000Z',
+  };
+  /** true 时挂起额度查询，直到测试调用 finishCloudflareQuota()。 */
+  holdCloudflareQuota = false;
+  private _quotaResolve: ((result: CloudflareQuotaResult) => void) | null = null;
 
   constructor(state: AppSnapshot) {
     this.state = state;
@@ -489,6 +507,19 @@ class FakeRunner implements WorkbenchRunner {
   }): Promise<FetchModelsResult> {
     this.calls.fetchModels.push({ ...(overrides ?? {}) });
     return this.fetchModelsResult;
+  }
+
+  async fetchCloudflareQuota(accountId: string, apiKey: string): Promise<CloudflareQuotaResult> {
+    this.calls.cloudflareQuota.push({ accountId, apiKey });
+    if (!this.holdCloudflareQuota) return this.cloudflareQuotaResult;
+    return new Promise((resolve) => {
+      this._quotaResolve = resolve;
+    });
+  }
+
+  finishCloudflareQuota(result?: CloudflareQuotaResult): void {
+    this._quotaResolve?.(result ?? this.cloudflareQuotaResult);
+    this._quotaResolve = null;
   }
 
   finishApiTest(result: ApiTestResult): void {
@@ -5838,6 +5869,7 @@ describe('AppRunner · v3 content iframe readiness', () => {
       '',
       'cloud_tencent',
       'cloud_deepseek',
+      'cloud_cloudflare',
       'cloud_siliconflow',
       'cloud_openai',
       'cloud_groq',
@@ -5852,7 +5884,7 @@ describe('AppRunner · v3 content iframe readiness', () => {
 
     sttPreset.value = 'cloud_deepseek';
     sttPreset.dispatchEvent(new win.Event('change', { bubbles: true }));
-    expect(field('stt_enabled').checked).toBe(true);
+    expect((field('stt_enabled') as HTMLInputElement).checked).toBe(true);
     expect(field('stt_engine').value).toBe('deepseek');
     expect(field('stt_base_url').value).toBe('https://api.deepseek.com/v1');
     expect(field('stt_model').value).toBe('');
@@ -6506,5 +6538,224 @@ describe('Issue #175 · v3 scoped score preservation', () => {
 
     expect(await runOnce(89.6)).toEqual({ session_score: 89.6, status: 'done' });
     expect(await runOnce(null)).toEqual({ session_score: null, status: 'done' });
+  });
+});
+
+// --------------------------------------------------------------------------- //
+// WorkbenchUI · Cloudflare Workers AI 每日免费额度面板
+// --------------------------------------------------------------------------- //
+
+describe('WorkbenchUI · Cloudflare quota panel', () => {
+  const ACCOUNT = 'a'.repeat(32);
+  const cloudflareConfig = (partial: Partial<UserConfig> = {}) =>
+    makeConfig({
+      stt_enabled: true,
+      stt_engine: 'cloudflare',
+      stt_cloudflare_account_id: ACCOUNT,
+      stt_api_key: 'cf-token',
+      stt_model: CLOUDFLARE_ASR_DEFAULT_MODEL,
+      ...partial,
+    });
+  const openSettings = (shadow: ShadowRoot): void => {
+    shadow.querySelector<HTMLElement>('[data-tab="settings"]')!.click();
+  };
+  const parts = (shadow: ShadowRoot) => {
+    const box = shadow.querySelector<HTMLElement>('[data-role="cf-quota"]')!;
+    return {
+      box,
+      numbers: box.querySelector<HTMLElement>('[data-role="cf-quota-numbers"]')!,
+      reset: box.querySelector<HTMLElement>('[data-role="cf-quota-reset"]')!,
+      status: box.querySelector<HTMLElement>('[data-role="cf-quota-status"]')!,
+      refresh: box.querySelector<HTMLButtonElement>('[data-action="refresh-cf-quota"]')!,
+      badge: shadow.querySelector<HTMLElement>('[data-group="speech"] .uph-group-badge')!,
+    };
+  };
+
+  it('auto-queries after opening settings and shows usage, remaining neurons, reset time and badge', async () => {
+    const { win, doc } = createWindow();
+    const runner = new FakeRunner(makeSnapshot({ config: cloudflareConfig() }));
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+
+    openSettings(shadow);
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    const { box, numbers, reset, status, refresh, badge } = parts(shadow);
+    expect(box.hidden).toBe(false);
+    expect(runner.calls.cloudflareQuota).toEqual([{ accountId: ACCOUNT, apiKey: 'cf-token' }]);
+    expect(numbers.textContent).toBe('已用 1,234.5 / 10,000 Neurons · 剩余 8,765.5');
+    expect(reset.textContent).toContain('下次重置：');
+    expect(reset.textContent).toContain('（本地时间；UTC 00:00）');
+    expect(reset.title).toContain('2026-12-27（UTC）');
+    expect(status.textContent).toContain('额度充足');
+    expect(status.dataset.state).toBe('ok');
+    expect(refresh.disabled).toBe(false);
+    expect(refresh.textContent).toBe('刷新');
+    expect(badge.textContent).toBe('仅 STT · CF 剩余 8,765.5');
+    ui.destroy();
+  });
+
+  it('highlights the exhausted state and badge when the daily allocation is used up', async () => {
+    const { win, doc } = createWindow();
+    const runner = new FakeRunner(makeSnapshot({ config: cloudflareConfig() }));
+    runner.cloudflareQuotaResult = {
+      ok: true,
+      usedNeurons: 10000,
+      limitNeurons: 10000,
+      remainingNeurons: 0,
+      exhausted: true,
+      periodDate: '2026-12-27',
+      resetAt: '2026-12-28T00:00:00.000Z',
+    };
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    openSettings(shadow);
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    const { box, numbers, status, badge } = parts(shadow);
+    expect(box.classList.contains('is-exhausted')).toBe(true);
+    expect(numbers.textContent).toBe('已用 10,000 / 10,000 Neurons · 剩余 0');
+    expect(numbers.classList.contains('is-warning')).toBe(true);
+    expect(status.textContent).toBe('当日额度已耗尽，额度将在下次重置后恢复');
+    expect(status.dataset.state).toBe('exhausted');
+    expect(badge.textContent).toBe('仅 STT · CF 当日额度已耗尽');
+    ui.destroy();
+  });
+
+  it('reports permission errors without hiding ASR and allows a manual refresh', async () => {
+    const { win, doc } = createWindow();
+    const runner = new FakeRunner(makeSnapshot({ config: cloudflareConfig() }));
+    runner.cloudflareQuotaResult = {
+      ok: false,
+      usedNeurons: 0,
+      limitNeurons: 10000,
+      remainingNeurons: 10000,
+      exhausted: false,
+      periodDate: '2026-12-27',
+      resetAt: '2026-12-28T00:00:00.000Z',
+      error: '无法读取用量：Token 缺少 Account Analytics: Read 权限',
+      permissionDenied: true,
+    };
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    openSettings(shadow);
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    const { numbers, status, refresh, badge } = parts(shadow);
+    expect(status.textContent).toBe(
+      '无法读取今日用量：无法读取用量：Token 缺少 Account Analytics: Read 权限（不影响语音识别）',
+    );
+    expect(status.dataset.state).toBe('error');
+    expect(numbers.textContent).toBe('已用 — / 10,000 Neurons · 剩余 —');
+    expect(badge.textContent).toBe('仅 STT · CF 额度未知');
+    expect(runner.calls.cloudflareQuota).toHaveLength(1);
+
+    // 手动刷新不受 5 分钟错误冷却限制
+    runner.cloudflareQuotaResult = {
+      ok: true,
+      usedNeurons: 200,
+      limitNeurons: 10000,
+      remainingNeurons: 9800,
+      exhausted: false,
+      periodDate: '2026-12-27',
+      resetAt: '2026-12-28T00:00:00.000Z',
+    };
+    refresh.click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(runner.calls.cloudflareQuota).toHaveLength(2);
+    expect(numbers.textContent).toBe('已用 200 / 10,000 Neurons · 剩余 9,800');
+    expect(status.dataset.state).toBe('ok');
+    expect(badge.textContent).toBe('仅 STT · CF 剩余 9,800');
+    ui.destroy();
+  });
+
+  it('shows a loading state, disables refresh while pending, and validates edited credentials', async () => {
+    const { win, doc } = createWindow();
+    const runner = new FakeRunner(makeSnapshot({ config: cloudflareConfig() }));
+    runner.holdCloudflareQuota = true;
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    openSettings(shadow);
+
+    const { status, refresh, badge, box } = parts(shadow);
+    expect(status.textContent).toBe('正在查询今日用量…');
+    expect(status.dataset.state).toBe('loading');
+    expect(refresh.disabled).toBe(true);
+    expect(refresh.textContent).toBe('查询中…');
+    expect(box.classList.contains('is-loading')).toBe(true);
+    expect(badge.textContent).toBe('仅 STT · CF 额度查询中');
+
+    runner.finishCloudflareQuota();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(status.dataset.state).toBe('ok');
+    expect(refresh.disabled).toBe(false);
+    expect(refresh.textContent).toBe('刷新');
+
+    // 修改 Account ID 为非法格式：结果失效，按钮禁用并给出提示
+    const account = shadow.querySelector<HTMLInputElement>('[data-field="stt_cloudflare_account_id"]')!;
+    account.value = 'short';
+    account.dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(status.textContent).toBe('请填写 32 位 Account ID 与 API Token 后点击「刷新」');
+    expect(refresh.disabled).toBe(true);
+    expect(badge.textContent).toBe('仅 STT');
+    expect(runner.calls.cloudflareQuota).toHaveLength(1);
+    ui.destroy();
+  });
+
+  it('applies the Cloudflare preset, reveals its fields, and hides the panel on other engines', async () => {
+    const { win, doc } = createWindow();
+    const runner = new FakeRunner(makeSnapshot());
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    openSettings(shadow);
+    const field = (name: string) =>
+      shadow.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-field="${name}"]`)!;
+    const sttPreset = shadow.querySelector<HTMLSelectElement>('[data-role="stt-preset"]')!;
+    sttPreset.value = 'cloud_cloudflare';
+    sttPreset.dispatchEvent(new win.Event('change', { bubbles: true }));
+
+    expect((field('stt_enabled') as HTMLInputElement).checked).toBe(true);
+    expect(field('stt_engine').value).toBe('cloudflare');
+    expect(field('stt_model').value).toBe(CLOUDFLARE_ASR_DEFAULT_MODEL);
+    expect(field('stt_cloudflare_account_id').closest<HTMLElement>('.uph-field')!.hidden).toBe(false);
+    expect(field('stt_base_url').closest<HTMLElement>('.uph-field')!.hidden).toBe(true);
+    expect(field('stt_api_key').closest<HTMLElement>('.uph-field')!.hidden).toBe(false);
+    expect(sttPreset.value).toBe('cloud_cloudflare');
+
+    const { box, refresh, status, numbers } = parts(shadow);
+    expect(box.hidden).toBe(false);
+    expect(refresh.disabled).toBe(true);
+    expect(status.dataset.state).toBe('empty');
+    expect(runner.calls.cloudflareQuota).toHaveLength(0);
+
+    const account = field('stt_cloudflare_account_id') as HTMLInputElement;
+    const key = field('stt_api_key') as HTMLInputElement;
+    account.value = ACCOUNT;
+    account.dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(refresh.disabled).toBe(true);
+    key.value = 'cf-token';
+    key.dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(refresh.disabled).toBe(false);
+    expect(status.textContent).toBe('尚未查询今日用量，点击「刷新」重试');
+
+    refresh.click();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(runner.calls.cloudflareQuota).toEqual([{ accountId: ACCOUNT, apiKey: 'cf-token' }]);
+    expect(numbers.textContent).toBe('已用 1,234.5 / 10,000 Neurons · 剩余 8,765.5');
+    expect(status.dataset.state).toBe('ok');
+
+    sttPreset.value = 'cloud_openai';
+    sttPreset.dispatchEvent(new win.Event('change', { bubbles: true }));
+    expect(field('stt_engine').value).toBe('openai');
+    expect(box.hidden).toBe(true);
+    expect(field('stt_cloudflare_account_id').closest<HTMLElement>('.uph-field')!.hidden).toBe(true);
+    expect(field('stt_base_url').closest<HTMLElement>('.uph-field')!.hidden).toBe(false);
+    ui.destroy();
   });
 });

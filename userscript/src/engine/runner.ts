@@ -23,6 +23,10 @@ import {
   type ApiTestResult,
   type FetchModelsResult,
 } from '../api/aiClient';
+import {
+  fetchCloudflareQuota as requestCloudflareQuota,
+  type CloudflareQuotaResult,
+} from '../api/speechApi';
 import { isAiConfigured, loadConfig, saveConfig, validateConfig } from '../core/config';
 import { gmRequestArrayBuffer } from '../core/gm';
 import { openIdFromToken, readLiveToken } from '../api/token';
@@ -2970,6 +2974,11 @@ export class AppRunner {
     }
     this._logger.log(`模型清单：${result.status}`, result.ok ? 'success' : 'warning');
     return result;
+  }
+
+  /** 查询 Cloudflare Workers AI 当日免费额度用量（供设置页额度面板使用）。 */
+  async fetchCloudflareQuota(accountId: string, apiKey: string): Promise<CloudflareQuotaResult> {
+    return requestCloudflareQuota(accountId, apiKey);
   }
 
   clearAnswerCache(): boolean {

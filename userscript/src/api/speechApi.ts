@@ -1,7 +1,8 @@
 /**
  * 浏览器侧语音能力：
  * - `AudioTranscriber`：下载页面音频 → 上传到 OpenAI 兼容 `/audio/transcriptions`、
- *   腾讯云 ASR 或 DeepSeek ASR（`/v1/tools/asr`，浏览器端转 16kHz 单声道 WAV 分片）；
+ *   腾讯云 ASR、DeepSeek ASR（`/v1/tools/asr`）或 Cloudflare Workers AI
+ *   （Whisper，浏览器端转 16kHz 单声道 WAV 分片）；
  * - `SpeechSynthesizer`：OpenAI 兼容 `/audio/speech` 或自定义 TTS URL。
  *
  * 两者都通过可注入的 transport 工作，Vitest 下无需网络；未配置/失败时返回
@@ -55,6 +56,54 @@ const DEEPSEEK_ASR_SEGMENT_SECONDS = 110;
 const DEEPSEEK_ASR_MAX_ATTEMPTS = 3;
 const DEEPSEEK_ASR_RETRY_DELAY_MS = 1200;
 const DEEPSEEK_ASR_RETRYABLE = new Set([408, 429, 503, 504]);
+
+const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
+/** Workers AI 上的默认转写模型（Whisper Large v3 Turbo）。 */
+export const CLOUDFLARE_ASR_DEFAULT_MODEL = '@cf/openai/whisper-large-v3-turbo';
+/** Workers AI 每日免费额度（Free / Paid 计划均为 10,000 Neurons，UTC 00:00 重置）。 */
+export const CLOUDFLARE_DAILY_NEURON_LIMIT = 10000;
+const CLOUDFLARE_ASR_MAX_ATTEMPTS = 3;
+const CLOUDFLARE_ASR_RETRY_DELAY_MS = 1200;
+const CLOUDFLARE_ASR_RETRYABLE = new Set([408, 429, 503, 504]);
+const CLOUDFLARE_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/i;
+const CLOUDFLARE_QUOTA_MESSAGE_RE =
+  /daily free allocation|free allocation (?:has been |was )?(?:used up|exhausted)|daily (?:free )?(?:allocation|quota|limit)|neurons?[^.]*(?:used up|exhausted)/i;
+
+/** Cloudflare 免费额度的统计日（UTC）与下次重置时间（下个 UTC 00:00）。 */
+export interface CloudflareQuotaWindow {
+  periodDate: string;
+  resetAt: string;
+}
+
+export function cloudflareQuotaWindow(now: number | Date = Date.now()): CloudflareQuotaWindow {
+  const current = now instanceof Date ? now : new Date(now);
+  const valid = Number.isFinite(current.getTime()) ? current : new Date();
+  const startOfDay = Date.UTC(valid.getUTCFullYear(), valid.getUTCMonth(), valid.getUTCDate());
+  return {
+    periodDate: new Date(startOfDay).toISOString().slice(0, 10),
+    resetAt: new Date(startOfDay + 86400000).toISOString(),
+  };
+}
+
+export interface CloudflareQuotaResult {
+  ok: boolean;
+  /** 当日已用 Neurons（查询失败时为 0，UI 不应展示）。 */
+  usedNeurons: number;
+  limitNeurons: number;
+  remainingNeurons: number;
+  exhausted: boolean;
+  /** 用量所属的 UTC 日期（YYYY-MM-DD）。 */
+  periodDate: string;
+  /** 下次重置时间（UTC 00:00 的 ISO 时间戳）。 */
+  resetAt: string;
+  error?: string;
+  permissionDenied?: boolean;
+}
+
+export interface CloudflareQuotaOptions {
+  transport?: SpeechTransport;
+  now?: number | Date;
+}
 
 function defaultSpeechTransport(): SpeechTransport {
   return async (request) => {
@@ -128,6 +177,177 @@ function errorSummaryFromText(raw: string, limit = 160): string {
     // 保持纯文本退回
   }
   return text.replace(/\s+/g, ' ').trim().slice(0, limit);
+}
+
+/** 解析 Workers AI REST 错误结构 `{success:false, errors:[{code,message}]}` 与 `{error:{message}}`。 */
+function parseCloudflareErrorInfo(text: string): { code: number | null; message: string } {
+  try {
+    const payload = JSON.parse(text) as {
+      errors?: Array<{ code?: unknown; message?: unknown }>;
+      error?: unknown;
+    };
+    if (Array.isArray(payload.errors) && payload.errors.length) {
+      const first = payload.errors[0] ?? {};
+      const codeNum = Number(first.code);
+      const message = String(first.message ?? '').trim() || pickErrorMessage(payload);
+      return {
+        code: Number.isFinite(codeNum) ? codeNum : null,
+        message: message || errorSummaryFromText(text, 200),
+      };
+    }
+    const message = pickErrorMessage(payload);
+    if (message) return { code: null, message };
+  } catch {
+    // 非 JSON 响应退回纯文本
+  }
+  return { code: null, message: errorSummaryFromText(text, 200) };
+}
+
+/** 免费额度耗尽：HTTP 429 + code 4006（message 含 daily free allocation）。 */
+function isCloudflareQuotaExhausted(
+  status: number,
+  info: { code: number | null; message: string },
+): boolean {
+  if (info.code === 4006) return true;
+  return status === 429 && CLOUDFLARE_QUOTA_MESSAGE_RE.test(info.message);
+}
+
+function normalizeAsrLanguage(language: unknown): string {
+  const primary = String(language ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  return /^[a-z]{2,3}$/.test(primary) ? primary : 'en';
+}
+
+/**
+ * 查询 Cloudflare Workers AI 当日（UTC）已用 Neurons，用于展示免费额度。
+ * 走 GraphQL Analytics API，Token 需具备 "Account Analytics: Read" 权限；
+ * 失败时返回 `{ ok:false, error }`，不抛出异常，也不影响语音识别本身。
+ */
+export async function fetchCloudflareQuota(
+  accountId: string,
+  apiToken: string,
+  options: CloudflareQuotaOptions = {},
+): Promise<CloudflareQuotaResult> {
+  const window = cloudflareQuotaWindow(options.now);
+  const base: CloudflareQuotaResult = {
+    ok: false,
+    usedNeurons: 0,
+    limitNeurons: CLOUDFLARE_DAILY_NEURON_LIMIT,
+    remainingNeurons: CLOUDFLARE_DAILY_NEURON_LIMIT,
+    exhausted: false,
+    periodDate: window.periodDate,
+    resetAt: window.resetAt,
+  };
+  const fail = (error: string, permissionDenied = false): CloudflareQuotaResult => ({
+    ...base,
+    error,
+    permissionDenied,
+  });
+  const account = String(accountId ?? '').trim();
+  const token = String(apiToken ?? '').trim();
+  if (!CLOUDFLARE_ACCOUNT_ID_RE.test(account)) {
+    return fail('请填写 32 位十六进制 Cloudflare Account ID');
+  }
+  if (!token) return fail('请填写 Cloudflare API Token');
+
+  // account 已限制为 [a-f0-9]{32}，periodDate 为固定格式，可安全内联。
+  const query = `query WorkersAiDailyNeurons {
+  viewer {
+    accounts(filter: {accountTag: "${account}"}) {
+      aiInferenceAdaptiveGroups(limit: 1000, filter: {date_geq: "${window.periodDate}"}, orderBy: [sum_totalNeurons_DESC]) {
+        sum { totalNeurons }
+        dimensions { date }
+      }
+    }
+  }
+}`;
+  const transport = options.transport ?? defaultSpeechTransport();
+  let response: SpeechTransportResponse;
+  try {
+    response = await transport({
+      url: `${CLOUDFLARE_API_BASE}/graphql`,
+      method: 'POST',
+      headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
+      data: JSON.stringify({ query }),
+      timeout: 30,
+    });
+  } catch (error) {
+    return fail(`额度查询请求失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const raw = decodeErrorText(response);
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(response.text);
+  } catch {
+    payload = null;
+  }
+  if (response.status < 200 || response.status >= 300) {
+    const summary = errorSummaryFromText(raw, 200);
+    const permissionDenied =
+      response.status === 403 ||
+      response.status === 401 ||
+      /not authorized|unauthorized|forbidden|permission|access denied|authentication/i.test(summary);
+    if (permissionDenied) {
+      return fail('无法读取用量：Token 无效或缺少 Account Analytics: Read 权限', true);
+    }
+    return fail(`额度查询失败（HTTP ${response.status}${summary ? `：${summary}` : ''}）`);
+  }
+  if (!payload || typeof payload !== 'object') {
+    return fail('额度查询失败：响应不是 JSON');
+  }
+  const parsed = payload as {
+    data?: { viewer?: { accounts?: unknown } };
+    errors?: unknown;
+  };
+  if (Array.isArray(parsed.errors) && parsed.errors.length) {
+    const messages = parsed.errors
+      .map((item) =>
+        item && typeof item === 'object'
+          ? String((item as { message?: unknown }).message ?? '').trim()
+          : String(item ?? '').trim(),
+      )
+      .filter(Boolean);
+    const summary = (messages.join('；') || errorSummaryFromText(raw, 220)).slice(0, 220);
+    const permissionDenied =
+      /not authorized|unauthorized|forbidden|permission|access denied|authentication|does not have/i.test(summary);
+    return permissionDenied
+      ? fail(`无法读取用量：Token 缺少 Account Analytics: Read 权限（${summary}）`, true)
+      : fail(`额度查询失败：${summary}`);
+  }
+  const accounts = parsed.data?.viewer?.accounts;
+  if (!Array.isArray(accounts)) {
+    return fail('额度查询失败：返回数据缺少账户用量信息');
+  }
+  if (!accounts.length) {
+    return fail('额度查询失败：未找到该 Account ID 对应的账户');
+  }
+  const accountNode = accounts[0] as { aiInferenceAdaptiveGroups?: unknown } | null;
+  const groups = Array.isArray(accountNode?.aiInferenceAdaptiveGroups)
+    ? accountNode.aiInferenceAdaptiveGroups
+    : null;
+  if (!groups) {
+    return fail('额度查询失败：返回数据缺少 aiInferenceAdaptiveGroups');
+  }
+  let used = 0;
+  for (const group of groups) {
+    if (!group || typeof group !== 'object') continue;
+    const node = group as {
+      sum?: { totalNeurons?: unknown };
+      dimensions?: { date?: unknown };
+    };
+    const date = typeof node.dimensions?.date === 'string' ? node.dimensions.date : '';
+    if (date && date !== window.periodDate) continue;
+    const neurons = Number(node.sum?.totalNeurons ?? 0);
+    if (Number.isFinite(neurons) && neurons > 0) used += neurons;
+  }
+  const remaining = Math.max(0, base.limitNeurons - used);
+  return {
+    ...base,
+    ok: true,
+    usedNeurons: used,
+    remainingNeurons: remaining,
+    exhausted: remaining <= 0,
+  };
 }
 
 const TENCENT_ASR_HOST = 'asr.tencentcloudapi.com';
@@ -386,6 +606,12 @@ export class AudioTranscriber {
       );
     } else if (engine === 'deepseek') {
       this.enabled = Boolean(config.stt_enabled && String(config.stt_api_key ?? '').trim());
+    } else if (engine === 'cloudflare') {
+      this.enabled = Boolean(
+        config.stt_enabled &&
+          CLOUDFLARE_ACCOUNT_ID_RE.test(String(config.stt_cloudflare_account_id ?? '').trim()) &&
+          String(config.stt_api_key ?? '').trim(),
+      );
     } else {
       this.enabled = Boolean(
         config.stt_enabled &&
@@ -450,7 +676,9 @@ export class AudioTranscriber {
           ? await this._transcribeTencent(key, language)
           : engine === 'deepseek'
             ? await this._transcribeDeepSeek(key)
-            : await this._transcribeOpenAI(key, language);
+            : engine === 'cloudflare'
+              ? await this._transcribeCloudflare(key, language)
+              : await this._transcribeOpenAI(key, language);
 
       if (!text) {
         this._log('       音频转写为空');
@@ -760,6 +988,131 @@ export class AudioTranscriber {
         this._log(`       DeepSeek ASR 分片识别 ${index + 1}/${chunks.length}`);
       }
       const text = await this._transcribeDeepSeekChunk(chunks[index]);
+      if (text === null) return '';
+      if (text) texts.push(text);
+    }
+    return texts.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  private _cloudflareModel(): string {
+    return String(this._config.stt_model ?? '').trim() || CLOUDFLARE_ASR_DEFAULT_MODEL;
+  }
+
+  private _cloudflareAsrUrl(): string {
+    const accountId = String(this._config.stt_cloudflare_account_id ?? '').trim();
+    const model = this._cloudflareModel()
+      .replace(/^\/+/, '')
+      .split('/')
+      .map((segment) => encodeURIComponent(segment).replace(/%40/gi, '@'))
+      .join('/');
+    return `${CLOUDFLARE_API_BASE}/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+  }
+
+  private _buildCloudflareBody(wavBytes: ArrayBuffer, language: string): string {
+    return JSON.stringify({
+      audio: bytesToBase64(wavBytes),
+      task: 'transcribe',
+      language: normalizeAsrLanguage(language),
+    });
+  }
+
+  /** 上传单个 WAV 分片到 Workers AI；成功返回文本（可为空串），失败返回 null。 */
+  private async _transcribeCloudflareChunk(
+    wavBytes: ArrayBuffer,
+    language: string,
+  ): Promise<string | null> {
+    const url = this._cloudflareAsrUrl();
+    const headers = {
+      ...authHeaders(this._config.stt_api_key),
+      'Content-Type': 'application/json',
+    };
+    const data = this._buildCloudflareBody(wavBytes, language);
+    for (let attempt = 0; attempt < CLOUDFLARE_ASR_MAX_ATTEMPTS; attempt += 1) {
+      const response = await this._transport({
+        url,
+        method: 'POST',
+        headers,
+        data,
+        timeout: 180,
+      });
+      if (response.status >= 200 && response.status < 300) {
+        try {
+          const payload = JSON.parse(response.text) as {
+            success?: unknown;
+            result?: unknown;
+            errors?: unknown;
+          };
+          if (payload.success === false) {
+            const info = parseCloudflareErrorInfo(response.text);
+            if (isCloudflareQuotaExhausted(response.status, info)) {
+              this._log(
+                '       Cloudflare ASR 当日免费额度已耗尽，不再重试。请等待 UTC 00:00 后重置。',
+              );
+              return null;
+            }
+            this._log(`       Cloudflare ASR 识别失败（${info.message || 'success=false'}）`);
+            return null;
+          }
+          const result = payload.result;
+          let text = '';
+          if (typeof result === 'string') text = result;
+          else if (
+            result &&
+            typeof result === 'object' &&
+            typeof (result as { text?: unknown }).text === 'string'
+          ) {
+            text = (result as { text: string }).text;
+          }
+          return text.trim();
+        } catch {
+          this._log('       Cloudflare ASR 识别失败（响应不是 JSON）');
+          return null;
+        }
+      }
+      const info = parseCloudflareErrorInfo(decodeErrorText(response));
+      if (isCloudflareQuotaExhausted(response.status, info)) {
+        this._log(
+          '       Cloudflare ASR 当日免费额度已耗尽，不再重试。请等待 UTC 00:00 后重置。',
+        );
+        return null;
+      }
+      if (
+        CLOUDFLARE_ASR_RETRYABLE.has(response.status) &&
+        attempt + 1 < CLOUDFLARE_ASR_MAX_ATTEMPTS
+      ) {
+        const delayMs = CLOUDFLARE_ASR_RETRY_DELAY_MS * (attempt + 1);
+        this._log(
+          `       Cloudflare ASR 返回 HTTP ${response.status}，${delayMs}ms 后重试（${attempt + 1}/${CLOUDFLARE_ASR_MAX_ATTEMPTS - 1}）`,
+        );
+        await this._sleep(delayMs);
+        continue;
+      }
+      const summary = info.message || errorSummaryFromText(decodeErrorText(response));
+      this._log(
+        `       Cloudflare ASR 识别失败（HTTP ${response.status}${summary ? `：${summary}` : ''}）`,
+      );
+      return null;
+    }
+    return null;
+  }
+
+  private async _transcribeCloudflare(mediaUrl: string, language: string): Promise<string> {
+    const audioBytes = await this._download(mediaUrl);
+    if (!audioBytes) {
+      this._log('       下载音频失败');
+      return '';
+    }
+    const chunks = await this._decodeAudioChunks(audioBytes);
+    if (!chunks.length) {
+      this._log('       音频为空，跳过 Cloudflare ASR');
+      return '';
+    }
+    const texts: string[] = [];
+    for (let index = 0; index < chunks.length; index += 1) {
+      if (chunks.length > 1) {
+        this._log(`       Cloudflare ASR 分片识别 ${index + 1}/${chunks.length}`);
+      }
+      const text = await this._transcribeCloudflareChunk(chunks[index], language);
       if (text === null) return '';
       if (text) texts.push(text);
     }

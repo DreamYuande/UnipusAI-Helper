@@ -29,7 +29,11 @@ import { VocabularyStore, PromptBuilder, OpenAICompatibleClient, type AiTranspor
 import {
   AudioTranscriber,
   SpeechSynthesizer,
+  CLOUDFLARE_ASR_DEFAULT_MODEL,
+  CLOUDFLARE_DAILY_NEURON_LIMIT,
+  cloudflareQuotaWindow,
   decodeAudioToWav16kChunks,
+  fetchCloudflareQuota,
   type SpeechTransport,
 } from '../src/api/speechApi';
 import { QuestionType, type Question } from '../src/types/models';
@@ -1682,5 +1686,431 @@ describe('issue #92 · numeric/decimal/time answers preservation', () => {
         [2, '9:30 am'],
       ]),
     );
+  });
+});
+
+// --------------------------------------------------------------------------- //
+// Cloudflare Workers AI · 免费额度查询与 Whisper ASR
+// --------------------------------------------------------------------------- //
+
+describe('Cloudflare quota helpers', () => {
+  const ACCOUNT = '0123456789abcdef0123456789abcdef';
+  const NOW = Date.UTC(2026, 11, 27, 12, 0, 0);
+
+  it('computes the UTC accounting day and the next UTC midnight reset', () => {
+    expect(cloudflareQuotaWindow(NOW)).toEqual({
+      periodDate: '2026-12-27',
+      resetAt: '2026-12-28T00:00:00.000Z',
+    });
+    expect(cloudflareQuotaWindow(Date.UTC(2026, 11, 31, 23, 59, 59))).toEqual({
+      periodDate: '2026-12-31',
+      resetAt: '2027-01-01T00:00:00.000Z',
+    });
+    // 恰好 UTC 零点属于新的一天
+    expect(cloudflareQuotaWindow(Date.UTC(2026, 11, 28, 0, 0, 0))).toEqual({
+      periodDate: '2026-12-28',
+      resetAt: '2026-12-29T00:00:00.000Z',
+    });
+  });
+
+  it('queries GraphQL analytics with the account filter and sums only today (UTC) neurons', async () => {
+    const calls: Array<Parameters<SpeechTransport>[0]> = [];
+    const transport: SpeechTransport = async (request) => {
+      calls.push(request);
+      return {
+        status: 200,
+        text: JSON.stringify({
+          data: {
+            viewer: {
+              accounts: [
+                {
+                  aiInferenceAdaptiveGroups: [
+                    { sum: { totalNeurons: 1200 }, dimensions: { date: '2026-12-27' } },
+                    { sum: { totalNeurons: 300.5 }, dimensions: {} },
+                    { sum: { totalNeurons: 999 }, dimensions: { date: '2026-12-26' } },
+                    { sum: { totalNeurons: 0 }, dimensions: { date: '2026-12-27' } },
+                  ],
+                },
+              ],
+            },
+          },
+          errors: null,
+        }),
+      };
+    };
+    const result = await fetchCloudflareQuota(ACCOUNT, 'cf-token', { transport, now: NOW });
+    expect(result.ok).toBe(true);
+    expect(result.usedNeurons).toBeCloseTo(1500.5, 5);
+    expect(result.limitNeurons).toBe(CLOUDFLARE_DAILY_NEURON_LIMIT);
+    expect(result.limitNeurons).toBe(10000);
+    expect(result.remainingNeurons).toBeCloseTo(8499.5, 5);
+    expect(result.exhausted).toBe(false);
+    expect(result.periodDate).toBe('2026-12-27');
+    expect(result.resetAt).toBe('2026-12-28T00:00:00.000Z');
+    expect(result.permissionDenied).toBeUndefined();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      url: 'https://api.cloudflare.com/client/v4/graphql',
+      method: 'POST',
+      headers: { Authorization: 'Bearer cf-token', 'Content-Type': 'application/json' },
+    });
+    const body = JSON.parse(String(calls[0].data)) as { query: string };
+    expect(body.query).toContain('aiInferenceAdaptiveGroups');
+    expect(body.query).toContain(`accountTag: "${ACCOUNT}"`);
+    expect(body.query).toContain('date_geq: "2026-12-27"');
+    expect(body.query).toContain('sum { totalNeurons }');
+    expect(body.query).toContain('dimensions { date }');
+  });
+
+  it('reports exhausted once today', async () => {
+    const makeTransport = (neurons: number): SpeechTransport => async () => ({
+      status: 200,
+      text: JSON.stringify({
+        data: {
+          viewer: {
+            accounts: [
+              {
+                aiInferenceAdaptiveGroups: [
+                  { sum: { totalNeurons: neurons }, dimensions: { date: '2026-12-27' } },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    });
+    const full = await fetchCloudflareQuota(ACCOUNT, 'cf-token', {
+      transport: makeTransport(10000),
+      now: NOW,
+    });
+    expect(full).toMatchObject({ ok: true, usedNeurons: 10000, remainingNeurons: 0, exhausted: true });
+    const over = await fetchCloudflareQuota(ACCOUNT, 'cf-token', {
+      transport: makeTransport(12345.6),
+      now: NOW,
+    });
+    expect(over).toMatchObject({ ok: true, usedNeurons: 12345.6, remainingNeurons: 0, exhausted: true });
+  });
+
+  it('validates input and surfaces permission, GraphQL and network errors without throwing', async () => {
+    let transportCalls = 0;
+    const transport: SpeechTransport = async () => {
+      transportCalls += 1;
+      return { status: 403, text: JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }) };
+    };
+    const badAccount = await fetchCloudflareQuota('not-an-account', 'cf-token', { transport, now: NOW });
+    expect(badAccount.ok).toBe(false);
+    expect(badAccount.permissionDenied).toBe(false);
+    expect(badAccount.error).toContain('32 位十六进制 Cloudflare Account ID');
+    const noToken = await fetchCloudflareQuota(ACCOUNT, '   ', { transport, now: NOW });
+    expect(noToken).toMatchObject({ ok: false, limitNeurons: 10000, remainingNeurons: 10000, exhausted: false });
+    expect(noToken.error).toContain('API Token');
+    expect(transportCalls).toBe(0);
+
+    const forbidden = await fetchCloudflareQuota(ACCOUNT, 'cf-token', { transport, now: NOW });
+    expect(forbidden).toMatchObject({ ok: false, permissionDenied: true, exhausted: false });
+    expect(forbidden.error).toBe('无法读取用量：Token 无效或缺少 Account Analytics: Read 权限');
+    expect(transportCalls).toBe(1);
+
+    const graphqlDenied = await fetchCloudflareQuota(ACCOUNT, 'cf-token', {
+      transport: async () => ({
+        status: 200,
+        text: JSON.stringify({
+          data: null,
+          errors: [{ message: 'user not authorized to access aiInferenceAdaptiveGroups' }],
+        }),
+      }),
+      now: NOW,
+    });
+    expect(graphqlDenied).toMatchObject({ ok: false, permissionDenied: true });
+    expect(graphqlDenied.error).toContain('Account Analytics: Read');
+
+    const network = await fetchCloudflareQuota(ACCOUNT, 'cf-token', {
+      transport: async () => {
+        throw new Error('socket hang up');
+      },
+      now: NOW,
+    });
+    expect(network.ok).toBe(false);
+    expect(network.error).toContain('socket hang up');
+
+    const noAccount = await fetchCloudflareQuota(ACCOUNT, 'cf-token', {
+      transport: async () => ({
+        status: 200,
+        text: JSON.stringify({ data: { viewer: { accounts: [] } } }),
+      }),
+      now: NOW,
+    });
+    expect(noAccount.ok).toBe(false);
+    expect(noAccount.error).toContain('未找到该 Account ID 对应的账户');
+  });
+});
+
+describe('AudioTranscriber · Cloudflare Workers AI', () => {
+  const ACCOUNT = '0123456789abcdef0123456789abcdef';
+  const ASR_URL = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/run/${CLOUDFLARE_ASR_DEFAULT_MODEL}`;
+  const makeTranscriber = (
+    transport: SpeechTransport,
+    overrides: Record<string, unknown> = {},
+    chunks: ArrayBuffer[] = [new Uint8Array([1]).buffer],
+  ) =>
+    new AudioTranscriber(
+      {
+        stt_enabled: true,
+        stt_engine: 'cloudflare',
+        stt_cloudflare_account_id: ACCOUNT,
+        stt_api_key: 'cf-token',
+        ...overrides,
+      } as never,
+      {
+        transport,
+        decodeAudioChunks: async () => chunks,
+        sleepFn: async () => undefined,
+      },
+    );
+
+  it('requires enabled + 32-hex account id + API token', () => {
+    const transport: SpeechTransport = async () => ({ status: 200, text: '' });
+    expect(makeTranscriber(transport).enabled).toBe(true);
+    expect(makeTranscriber(transport, { stt_enabled: false }).enabled).toBe(false);
+    expect(makeTranscriber(transport, { stt_cloudflare_account_id: '' }).enabled).toBe(false);
+    expect(makeTranscriber(transport, { stt_cloudflare_account_id: 'xyz' }).enabled).toBe(false);
+    expect(makeTranscriber(transport, { stt_cloudflare_account_id: 'A'.repeat(31) }).enabled).toBe(false);
+    expect(makeTranscriber(transport, { stt_api_key: '' }).enabled).toBe(false);
+  });
+
+  it('uploads base64 WAV chunks as JSON to /ai/run/<model>, joins texts and caches by URL', async () => {
+    const calls: Array<Parameters<SpeechTransport>[0]> = [];
+    let postCount = 0;
+    const transport: SpeechTransport = async (request) => {
+      calls.push(request);
+      if (request.method === 'GET') {
+        return { status: 200, text: '', response: new Uint8Array([9, 8, 7]).buffer };
+      }
+      postCount += 1;
+      return {
+        status: 200,
+        text: JSON.stringify({
+          success: true,
+          result: { text: postCount === 1 ? '  Hello ' : ' world  ', word_count: 2 },
+          errors: [],
+          messages: [],
+        }),
+      };
+    };
+    const transcriber = makeTranscriber(transport, {}, [
+      new Uint8Array([1, 2]).buffer,
+      new Uint8Array([3, 4, 5]).buffer,
+    ]);
+
+    await expect(transcriber.transcribe('https://cdn.test/clip.mp3#t=2', 'en-US')).resolves.toBe(
+      'Hello world',
+    );
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toMatchObject({
+      url: 'https://cdn.test/clip.mp3',
+      method: 'GET',
+      responseType: 'arraybuffer',
+      headers: { Referer: 'https://ucontent.unipus.cn/' },
+    });
+    const posts = calls.slice(1);
+    for (const post of posts) {
+      expect(post.method).toBe('POST');
+      expect(post.url).toBe(ASR_URL);
+      expect(post.timeout).toBe(180);
+      expect(post.headers.Authorization).toBe('Bearer cf-token');
+      expect(post.headers['Content-Type']).toBe('application/json');
+    }
+    const first = JSON.parse(String(posts[0].data)) as Record<string, unknown>;
+    expect(first).toEqual({ audio: 'AQI=', task: 'transcribe', language: 'en' });
+    const second = JSON.parse(String(posts[1].data)) as Record<string, unknown>;
+    expect(second).toEqual({ audio: 'AwQF', task: 'transcribe', language: 'en' });
+
+    // 同一 URL（忽略 fragment）命中转写缓存，不再发起请求
+    await expect(transcriber.transcribe('https://cdn.test/clip.mp3', 'en')).resolves.toBe('Hello world');
+    expect(calls).toHaveLength(3);
+  });
+
+  it('uses the configured model id (URL-encoded per segment) and falls back to the default when empty', async () => {
+    const urls: string[] = [];
+    const transport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') {
+        return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      }
+      urls.push(request.url);
+      return { status: 200, text: JSON.stringify({ success: true, result: { text: 'ok' } }) };
+    };
+    await expect(
+      makeTranscriber(transport, { stt_model: '' }).transcribe('https://a.test/1.mp3'),
+    ).resolves.toBe('ok');
+    await expect(
+      makeTranscriber(transport, { stt_model: '@cf/openai/whisper-large-v3-turbo' }).transcribe(
+        'https://a.test/2.mp3',
+      ),
+    ).resolves.toBe('ok');
+    await expect(
+      makeTranscriber(transport, { stt_model: '/@cf/deepgram/nova-3' }).transcribe('https://a.test/3.mp3'),
+    ).resolves.toBe('ok');
+    expect(urls).toEqual([
+      ASR_URL,
+      ASR_URL,
+      `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/run/@cf/deepgram/nova-3`,
+    ]);
+  });
+
+  it('does not retry when the daily free allocation is exhausted (HTTP 429 code 4006)', async () => {
+    const sleeps: number[] = [];
+    const logs: string[] = [];
+    let postCount = 0;
+    const transport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      postCount += 1;
+      return {
+        status: 429,
+        text: JSON.stringify({
+          success: false,
+          errors: [{ code: 4006, message: 'daily free allocation used up' }],
+          result: null,
+          messages: [],
+        }),
+      };
+    };
+    const transcriber = new AudioTranscriber(
+      {
+        stt_enabled: true,
+        stt_engine: 'cloudflare',
+        stt_cloudflare_account_id: ACCOUNT,
+        stt_api_key: 'cf-token',
+      },
+      { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer], sleepFn: async (ms) => { sleeps.push(ms); }, log: (m) => logs.push(m) },
+    );
+    await expect(transcriber.transcribe('https://a.test/exhausted.mp3')).resolves.toBe('');
+    expect(postCount).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(logs.some((line) => line.includes('当日免费额度已耗尽') && line.includes('UTC 00:00'))).toBe(true);
+  });
+
+  it('retries transient 408/429/503/504 responses with linear backoff and aborts on other errors', async () => {
+    const sleeps: number[] = [];
+    let postCount = 0;
+    const retryTransport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      postCount += 1;
+      if (postCount === 1) return { status: 408, text: 'timeout' };
+      if (postCount === 2) return { status: 429, text: JSON.stringify({ success: false, errors: [{ code: 10013, message: 'rate limited' }] }) };
+      return { status: 200, text: JSON.stringify({ success: true, result: { text: 'retried ok' } }) };
+    };
+    const transcriber = new AudioTranscriber(
+      {
+        stt_enabled: true,
+        stt_engine: 'cloudflare',
+        stt_cloudflare_account_id: ACCOUNT,
+        stt_api_key: 'cf-token',
+      },
+      { transport: retryTransport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer], sleepFn: async (ms) => { sleeps.push(ms); } },
+    );
+    await expect(transcriber.transcribe('https://a.test/retry.mp3')).resolves.toBe('retried ok');
+    expect(postCount).toBe(3);
+    expect(sleeps).toEqual([1200, 2400]);
+
+    let badCount = 0;
+    const badTransport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      badCount += 1;
+      return { status: 400, text: JSON.stringify({ success: false, errors: [{ code: 5006, message: 'invalid audio' }] }) };
+    };
+    const bad = new AudioTranscriber(
+      { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
+      { transport: badTransport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer] },
+    );
+    await expect(bad.transcribe('https://a.test/bad.mp3')).resolves.toBe('');
+    expect(badCount).toBe(1);
+  });
+
+  it('stops after three transient failures (3 POST attempts) and returns empty string', async () => {
+    const sleeps: number[] = [];
+    let postCount = 0;
+    const transport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      postCount += 1;
+      return { status: 503, text: 'busy' };
+    };
+    const transcriber = new AudioTranscriber(
+      { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
+      { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer], sleepFn: async (ms) => { sleeps.push(ms); } },
+    );
+    await expect(transcriber.transcribe('https://a.test/always503.mp3')).resolves.toBe('');
+    expect(postCount).toBe(3);
+    expect(sleeps).toEqual([1200, 2400]);
+  });
+
+  it('returns empty on non-JSON responses, success=false, empty chunks and chunk failure, and joins empty chunks', async () => {
+    const logs: string[] = [];
+    let decodeCount = 0;
+    let decodeChunks: ArrayBuffer[] = [new Uint8Array([1]).buffer];
+    let postCount = 0;
+    let mode: 'non-json' | 'success-false' | 'ok' = 'non-json';
+    const transport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      postCount += 1;
+      if (mode === 'non-json') return { status: 200, text: '<html>oops</html>' };
+      if (mode === 'success-false') {
+        return { status: 200, text: JSON.stringify({ success: false, errors: [{ code: 5001, message: 'bad input' }] }) };
+      }
+      return { status: 200, text: JSON.stringify({ success: true, result: { text: postCount === 1 ? '' : 'second' } }) };
+    };
+    const transcriber = new AudioTranscriber(
+      { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
+      {
+        transport,
+        decodeAudioChunks: async () => {
+          decodeCount += 1;
+          return decodeChunks;
+        },
+        log: (m) => logs.push(m),
+      },
+    );
+    await expect(transcriber.transcribe('https://a.test/non-json.mp3')).resolves.toBe('');
+    expect(logs.some((line) => line.includes('响应不是 JSON'))).toBe(true);
+
+    mode = 'success-false';
+    await expect(transcriber.transcribe('https://a.test/success-false.mp3')).resolves.toBe('');
+    expect(logs.some((line) => line.includes('bad input'))).toBe(true);
+
+    // 空分片数组：不发起 POST
+    decodeChunks = [];
+    mode = 'ok';
+    const beforeEmpty = postCount;
+    await expect(transcriber.transcribe('https://a.test/empty.mp3')).resolves.toBe('');
+    expect(postCount).toBe(beforeEmpty);
+    expect(logs.some((line) => line.includes('音频为空，跳过 Cloudflare ASR'))).toBe(true);
+
+    // 第一个分片识别为空串（不算失败），第二个分片有文本 → 返回第二个
+    postCount = 0;
+    decodeChunks = [new Uint8Array([1]).buffer, new Uint8Array([2]).buffer];
+    await expect(transcriber.transcribe('https://a.test/join.mp3')).resolves.toBe('second');
+    expect(postCount).toBe(2);
+    expect(decodeCount).toBeGreaterThanOrEqual(3);
+  });
+
+  it('treats result as a plain string too and returns empty when any chunk fails', async () => {
+    let postCount = 0;
+    let failSecond = false;
+    const transport: SpeechTransport = async (request) => {
+      if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
+      postCount += 1;
+      if (failSecond && postCount === 2) return { status: 400, text: 'bad' };
+      return { status: 200, text: JSON.stringify({ success: true, result: postCount === 1 ? 'first' : ' second ' }) };
+    };
+    const make = () =>
+      new AudioTranscriber(
+        { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
+        { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer, new Uint8Array([2]).buffer] },
+      );
+    await expect(make().transcribe('https://a.test/string-result.mp3')).resolves.toBe('first second');
+    postCount = 0;
+    failSecond = true;
+    await expect(make().transcribe('https://a.test/partial.mp3')).resolves.toBe('');
+    expect(postCount).toBe(2);
   });
 });

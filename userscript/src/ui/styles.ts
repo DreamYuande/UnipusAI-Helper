@@ -2110,6 +2110,76 @@ export const WORKBENCH_STYLES = String.raw`
   color: var(--accent);
 }
 
+/* Cloudflare Workers AI 每日免费额度面板 */
+.uph-cf-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 12px 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(142, 142, 147, 0.10);
+}
+
+.uph-cf-quota.is-exhausted {
+  border-color: rgba(255, 59, 48, 0.32);
+  background: rgba(255, 59, 48, 0.10);
+}
+
+.uph-cf-quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.uph-cf-quota-title {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.uph-cf-quota-numbers {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.uph-cf-quota-numbers.is-warning {
+  color: var(--danger);
+}
+
+.uph-cf-quota-reset {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.uph-cf-quota-status {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.uph-cf-quota-status.is-ok {
+  color: var(--success);
+}
+
+.uph-cf-quota-status.is-exhausted {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.uph-cf-quota-status.is-error {
+  color: var(--danger);
+}
+
+.uph-cf-quota-status.is-loading {
+  color: var(--accent);
+}
+
 .uph-group-actions {
   display: flex;
   flex-wrap: wrap;

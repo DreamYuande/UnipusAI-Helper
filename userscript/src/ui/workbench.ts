@@ -16,6 +16,12 @@ import { gmGetValue, gmRegisterMenuCommand, gmSetValue } from '../core/gm';
 import { parseTargetAccuracy } from '../core/accuracyControl';
 import { validateAnswerApiHost } from '../api/answerApi';
 import type { ApiTestResult, FetchModelsResult } from '../api/aiClient';
+import {
+  CLOUDFLARE_ASR_DEFAULT_MODEL,
+  CLOUDFLARE_DAILY_NEURON_LIMIT,
+  cloudflareQuotaWindow,
+  type CloudflareQuotaResult,
+} from '../api/speechApi';
 import type {
   AppSnapshot,
   RunnerActionResult,
@@ -102,6 +108,8 @@ export interface WorkbenchRunner {
   testApiConnection(): Promise<ApiTestResult>;
   /** `GET /models` 拉取模型清单（可选：旧版 runner / 假实现可能未提供）。 */
   fetchApiModels?(overrides?: { base_url?: string; api_key?: string }): Promise<FetchModelsResult>;
+  /** 查询 Cloudflare Workers AI 当日已用 Neurons（可选：旧版 runner / 假实现可能未提供）。 */
+  fetchCloudflareQuota?(accountId: string, apiKey: string): Promise<CloudflareQuotaResult>;
   clearAnswerCache(): boolean;
   clearLogs(): void;
   /** 导出当前页面结构快照（可选：旧版 runner / 测试假实现可能未提供）。 */
@@ -129,6 +137,28 @@ export const PANEL_STORAGE_KEY = 'unipus.panel.v1';
 export const PANEL_HOST_ID = 'unipus-ai-helper-host';
 /** 仓库地址（标题旁的 GitHub 图标指向这里）。 */
 export const REPO_URL = 'https://github.com/DreamYuande/UnipusAI-Helper';
+
+const CLOUDFLARE_QUOTA_REFRESH_MS = 60_000;
+const CLOUDFLARE_QUOTA_ERROR_REFRESH_MS = 300_000;
+
+function formatQuotaNeurons(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  return value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+}
+
+function formatQuotaResetTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'UTC 00:00';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}（本地时间；UTC 00:00）`;
+}
+
+function formatQuotaClock(ms: number): string {
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** GitHub Octocat 官方 mark（16×16 viewBox，`currentColor` 填充）。 */
@@ -407,6 +437,17 @@ export class WorkbenchUI {
   private _dirtyHint: HTMLElement | null = null;
   private _discardBtn: HTMLButtonElement | null = null;
   private _speechBadge: HTMLElement | null = null;
+  /** Cloudflare 额度面板（仅 cloudflare 引擎显示）。 */
+  private _quotaBox: HTMLElement | null = null;
+  private _quotaNumbers: HTMLElement | null = null;
+  private _quotaReset: HTMLElement | null = null;
+  private _quotaStatus: HTMLElement | null = null;
+  private _quotaRefreshBtn: HTMLButtonElement | null = null;
+  private _quotaResult: CloudflareQuotaResult | null = null;
+  private _quotaLoading = false;
+  private _quotaKey = '';
+  private _quotaFetchedAt = 0;
+  private _quotaSeq = 0;
   private _thresholdBadge: HTMLElement | null = null;
   private _advancedDetails: HTMLDetailsElement | null = null;
   private _collapseBtn: HTMLButtonElement | null = null;
@@ -616,6 +657,8 @@ export class WorkbenchUI {
   }
 
   destroy(): void {
+    this._quotaSeq += 1;
+    this._quotaLoading = false;
     if (this._dragCleanup) {
       this._dragCleanup();
       this._dragCleanup = null;
@@ -1825,6 +1868,7 @@ export class WorkbenchUI {
       ['', '选择 STT 方案...'],
       ['cloud_tencent', '腾讯云 ASR（推荐，支持防盗链音频）'],
       ['cloud_deepseek', 'DeepSeek ASR'],
+      ['cloud_cloudflare', 'Cloudflare Workers AI（Whisper Large v3 Turbo）'],
       ['cloud_siliconflow', '硅基流动 SiliconFlow'],
       ['cloud_openai', 'OpenAI'],
       ['cloud_groq', 'Groq'],
@@ -1870,7 +1914,17 @@ export class WorkbenchUI {
         ['openai', 'OpenAI 兼容 (Whisper)'],
         ['tencent', '腾讯云语音识别 (ASR)'],
         ['deepseek', 'DeepSeek ASR'],
+        ['cloudflare', 'Cloudflare Workers AI (Whisper)'],
       ]),
+    );
+    this._field(
+      body,
+      'Cloudflare Account ID',
+      'stt_cloudflare_account_id',
+      this._textWithPlaceholder('stt_cloudflare_account_id', '32 位 Account ID'),
+      {
+        hint: '仅 Cloudflare 引擎使用；API Token 填在下方 STT Key，需 Workers AI 权限，查询额度还需 Account Analytics: Read',
+      },
     );
     this._field(
       body,
@@ -1904,6 +1958,25 @@ export class WorkbenchUI {
       'stt_tencent_engine_type',
       this._textWithPlaceholder('stt_tencent_engine_type', '16k_en（英语）或 16k_zh'),
     );
+
+    // Cloudflare Workers AI 每日免费额度（仅 cloudflare 引擎显示）。
+    const quotaBox = this._el('div', 'uph-cf-quota');
+    quotaBox.dataset.role = 'cf-quota';
+    quotaBox.hidden = true;
+    const quotaHead = this._el('div', 'uph-cf-quota-head');
+    quotaHead.appendChild(this._el('span', 'uph-cf-quota-title', 'Cloudflare 每日免费额度'));
+    this._quotaRefreshBtn = this._button('刷新', 'refresh-cf-quota', 'uph-btn is-small is-ghost');
+    quotaHead.appendChild(this._quotaRefreshBtn);
+    this._quotaNumbers = this._el('div', 'uph-cf-quota-numbers');
+    this._quotaNumbers.dataset.role = 'cf-quota-numbers';
+    this._quotaReset = this._el('div', 'uph-cf-quota-reset');
+    this._quotaReset.dataset.role = 'cf-quota-reset';
+    this._quotaStatus = this._el('div', 'uph-cf-quota-status');
+    this._quotaStatus.dataset.role = 'cf-quota-status';
+    quotaBox.append(quotaHead, this._quotaNumbers, this._quotaReset, this._quotaStatus);
+    body.appendChild(quotaBox);
+    this._quotaBox = quotaBox;
+
     this._field(
       body,
       'TTS 引擎',
@@ -2035,6 +2108,7 @@ export class WorkbenchUI {
       this._populateSettings(snapshot.config);
     }
     this._renderApiStatus(snapshot);
+    this._syncCloudflareQuota(false);
   }
 
   /**
@@ -2670,6 +2744,7 @@ export class WorkbenchUI {
     this._renderGroupBadges(config);
     this._syncSpeechFieldVisibility();
     this._syncPresetSelections(config);
+    this._syncCloudflareQuota(false);
   }
 
   private _matchAiProvider(baseUrl: string | undefined): string {
@@ -2691,6 +2766,8 @@ export class WorkbenchUI {
         ? 'off'
         : config.stt_engine === 'deepseek'
           ? 'cloud_deepseek'
+          : config.stt_engine === 'cloudflare'
+            ? 'cloud_cloudflare'
           : config.stt_engine === 'tencent'
             ? 'cloud_tencent'
             : sttUrl.includes('api.openai.com')
@@ -2727,9 +2804,15 @@ export class WorkbenchUI {
     const ttsEngine = (this._fields.get('tts_engine') as HTMLSelectElement | undefined)?.value ?? 'off';
     const isTencent = sttEngine === 'tencent';
     const isDeepSeek = sttEngine === 'deepseek';
-    this._setFieldRowVisible('stt_base_url', !isTencent);
+    const isCloudflare = sttEngine === 'cloudflare';
+    this._setFieldRowVisible('stt_base_url', !isTencent && !isCloudflare);
     this._setFieldRowVisible('stt_api_key', !isTencent);
     this._setFieldRowVisible('stt_model', !isTencent && !isDeepSeek);
+    this._setFieldRowVisible('stt_cloudflare_account_id', isCloudflare);
+    const modelInput = this._fields.get('stt_model') as HTMLInputElement | undefined;
+    if (modelInput) {
+      modelInput.placeholder = isCloudflare ? CLOUDFLARE_ASR_DEFAULT_MODEL : 'whisper-1';
+    }
     for (const f of [
       'stt_tencent_app_id',
       'stt_tencent_secret_id',
@@ -2765,9 +2848,23 @@ export class WorkbenchUI {
     if (stt && tts) text = '已启用';
     else if (stt) text = '仅 STT';
     else if (tts) text = '仅 TTS';
+    if (stt && String(config.stt_engine ?? '') === 'cloudflare') {
+      const summary = this._quotaBadgeSummary();
+      if (summary) text = `${text} · ${summary}`;
+    }
     this._speechBadge.textContent = text;
     this._speechBadge.hidden = false;
     this._speechBadge.classList.toggle('is-on', stt || tts);
+  }
+
+  /** Cloudflare 额度在语音分组徽标上的简短摘要。 */
+  private _quotaBadgeSummary(): string {
+    if (this._quotaLoading) return 'CF 额度查询中';
+    const result = this._quotaResult;
+    if (!result) return '';
+    if (!result.ok) return 'CF 额度未知';
+    if (result.exhausted) return 'CF 当日额度已耗尽';
+    return `CF 剩余 ${formatQuotaNeurons(result.remainingNeurons)}`;
   }
 
   /** 未保存更改提示（粘性底部操作栏）。 */
@@ -2828,6 +2925,7 @@ export class WorkbenchUI {
     this._showFormError('');
     this._showFormNote('配置已保存并即时生效');
     this._populateSettings(this._runner.snapshot().config);
+    this._syncCloudflareQuota(true);
     this._toastMessage('配置已保存', 'success');
   }
 
@@ -2906,6 +3004,10 @@ export class WorkbenchUI {
         patch: { stt_enabled: true, stt_engine: 'deepseek', stt_base_url: 'https://api.deepseek.com/v1', stt_model: '' },
         note: '已切换 DeepSeek ASR（请填写 STT Key，自动识别语种，无需模型名）',
       },
+      cloud_cloudflare: {
+        patch: { stt_enabled: true, stt_engine: 'cloudflare', stt_model: CLOUDFLARE_ASR_DEFAULT_MODEL },
+        note: '已切换 Cloudflare Workers AI（请填写 Account ID 与 API Token；Token 需 Workers AI 权限，查询额度还需 Account Analytics: Read）',
+      },
       cloud_siliconflow: {
         patch: { stt_enabled: true, stt_engine: 'openai', stt_base_url: 'https://api.siliconflow.cn/v1', stt_model: 'FunAudioLLM/SenseVoiceSmall' },
         note: '已应用硅基流动 SenseVoice STT（请填写 STT Key）',
@@ -2970,6 +3072,179 @@ export class WorkbenchUI {
       patch.tts_api_key = '';
     }
     this._applyConfigPatch(patch, item.note);
+  }
+
+  // --------------------------------------------------------------------- //
+  // Cloudflare Workers AI 每日免费额度
+  // --------------------------------------------------------------------- //
+
+  /**
+   * 根据当前表单状态同步额度面板：切换可见性、处理凭证变化、按 TTL 自动刷新。
+   * force=true 时忽略 TTL（保存配置 / 手动切换引擎 / 点击刷新）。
+   */
+  private _syncCloudflareQuota(force: boolean): void {
+    if (!this._quotaBox) return;
+    const sttEngine = (this._fields.get('stt_engine') as HTMLSelectElement | undefined)?.value ?? 'openai';
+    const isCloudflare = sttEngine === 'cloudflare';
+    this._quotaBox.hidden = !isCloudflare;
+    if (!isCloudflare) return;
+    const accountId = this._fieldValue('stt_cloudflare_account_id').trim();
+    const apiKey = this._fieldValue('stt_api_key').trim();
+    const key = `${accountId}|${apiKey}`;
+    if (key !== this._quotaKey) {
+      this._quotaKey = key;
+      this._quotaResult = null;
+      this._quotaFetchedAt = 0;
+      if (this._quotaLoading) {
+        // 凭证/引擎已变化，作废进行中的旧查询，避免新凭证被旧的加载态阻塞。
+        this._quotaSeq += 1;
+        this._quotaLoading = false;
+      }
+    }
+    const valid = /^[a-f0-9]{32}$/i.test(accountId) && Boolean(apiKey);
+    this._renderCloudflareQuota();
+    if (!valid || this._quotaLoading) return;
+    if (!force) {
+      if (this._layout.activeTab !== 'settings') return;
+      const ttl = this._quotaResult?.ok
+        ? CLOUDFLARE_QUOTA_REFRESH_MS
+        : CLOUDFLARE_QUOTA_ERROR_REFRESH_MS;
+      if (this._quotaResult && Date.now() - this._quotaFetchedAt < ttl) return;
+    }
+    void this._refreshCloudflareQuota();
+  }
+
+  private async _refreshCloudflareQuota(): Promise<void> {
+    if (this._quotaLoading) return;
+    const accountId = this._fieldValue('stt_cloudflare_account_id').trim();
+    const apiKey = this._fieldValue('stt_api_key').trim();
+    if (!/^[a-f0-9]{32}$/i.test(accountId) || !apiKey) return;
+    const key = `${accountId}|${apiKey}`;
+    const seq = ++this._quotaSeq;
+    this._quotaKey = key;
+    this._quotaLoading = true;
+    this._renderCloudflareQuota();
+    try {
+      let result: CloudflareQuotaResult;
+      if (this._runner.fetchCloudflareQuota) {
+        result = await this._runner.fetchCloudflareQuota(accountId, apiKey);
+      } else {
+        const window = cloudflareQuotaWindow();
+        result = {
+          ok: false,
+          usedNeurons: 0,
+          limitNeurons: CLOUDFLARE_DAILY_NEURON_LIMIT,
+          remainingNeurons: CLOUDFLARE_DAILY_NEURON_LIMIT,
+          exhausted: false,
+          periodDate: window.periodDate,
+          resetAt: window.resetAt,
+          error: '当前版本不支持查询 Cloudflare 额度',
+        };
+      }
+      if (seq !== this._quotaSeq) return;
+      if (!this._mounted) {
+        this._quotaLoading = false;
+        return;
+      }
+      const currentKey = `${this._fieldValue('stt_cloudflare_account_id').trim()}|${this._fieldValue('stt_api_key').trim()}`;
+      this._quotaLoading = false;
+      if (currentKey !== key) {
+        // 请求期间用户改过凭证：丢弃旧结果，交给下次同步重新查询。
+        this._quotaResult = null;
+        this._quotaFetchedAt = 0;
+        this._quotaKey = currentKey;
+      } else {
+        this._quotaResult = result;
+        this._quotaFetchedAt = Date.now();
+      }
+      this._renderCloudflareQuota();
+    } catch (error) {
+      if (seq !== this._quotaSeq) return;
+      if (!this._mounted) {
+        this._quotaLoading = false;
+        return;
+      }
+      const window = cloudflareQuotaWindow();
+      this._quotaLoading = false;
+      this._quotaResult = {
+        ok: false,
+        usedNeurons: 0,
+        limitNeurons: CLOUDFLARE_DAILY_NEURON_LIMIT,
+        remainingNeurons: CLOUDFLARE_DAILY_NEURON_LIMIT,
+        exhausted: false,
+        periodDate: window.periodDate,
+        resetAt: window.resetAt,
+        error: `额度查询失败：${errorText(error)}`,
+      };
+      this._quotaFetchedAt = Date.now();
+      this._renderCloudflareQuota();
+    }
+  }
+
+  private _renderCloudflareQuota(): void {
+    if (!this._quotaBox) return;
+    const window = cloudflareQuotaWindow();
+    const accountId = this._fieldValue('stt_cloudflare_account_id').trim();
+    const apiKey = this._fieldValue('stt_api_key').trim();
+    const valid = /^[a-f0-9]{32}$/i.test(accountId) && Boolean(apiKey);
+    const result = this._quotaResult;
+    const limitText = formatQuotaNeurons(CLOUDFLARE_DAILY_NEURON_LIMIT);
+    let numbersText = `已用 — / ${limitText} Neurons · 剩余 —`;
+    let statusText = '填写 32 位 Account ID 和 API Token 后自动查询今日用量';
+    let statusClass = '';
+    let exhausted = false;
+    if (this._quotaLoading) {
+      if (result?.ok) {
+        numbersText = `已用 ${formatQuotaNeurons(result.usedNeurons)} / ${formatQuotaNeurons(result.limitNeurons)} Neurons · 剩余 ${formatQuotaNeurons(result.remainingNeurons)}`;
+      }
+      statusText = '正在查询今日用量…';
+      statusClass = 'is-loading';
+    } else if (!valid) {
+      statusText = accountId || apiKey
+        ? '请填写 32 位 Account ID 与 API Token 后点击「刷新」'
+        : '填写 32 位 Account ID 和 API Token 后自动查询今日用量';
+      statusClass = 'is-empty';
+    } else if (!result) {
+      statusText = '尚未查询今日用量，点击「刷新」重试';
+    } else if (result.ok) {
+      numbersText = `已用 ${formatQuotaNeurons(result.usedNeurons)} / ${formatQuotaNeurons(result.limitNeurons)} Neurons · 剩余 ${formatQuotaNeurons(result.remainingNeurons)}`;
+      exhausted = result.exhausted;
+      statusText = exhausted
+        ? '当日额度已耗尽，额度将在下次重置后恢复'
+        : `额度充足 · 更新于 ${formatQuotaClock(this._quotaFetchedAt)}`;
+      statusClass = exhausted ? 'is-exhausted' : 'is-ok';
+    } else {
+      statusText = `无法读取今日用量：${result.error || '未知错误'}${result.permissionDenied ? '（不影响语音识别）' : ''}`;
+      statusClass = 'is-error';
+    }
+    this._quotaBox.classList.toggle('is-exhausted', exhausted);
+    this._quotaBox.classList.toggle('is-loading', this._quotaLoading);
+    if (this._quotaNumbers) {
+      this._quotaNumbers.textContent = numbersText;
+      this._quotaNumbers.classList.toggle(
+        'is-warning',
+        exhausted || (result?.ok === true && result.remainingNeurons <= result.limitNeurons * 0.1),
+      );
+    }
+    const resetAt = result?.resetAt || window.resetAt;
+    if (this._quotaReset) {
+      this._quotaReset.textContent = `下次重置：${formatQuotaResetTime(resetAt)}`;
+      this._quotaReset.title = `用量统计周期：${result?.periodDate || window.periodDate}（UTC），每日 UTC 00:00 重置`;
+    }
+    if (this._quotaStatus) {
+      this._quotaStatus.textContent = statusText;
+      this._quotaStatus.className = `uph-cf-quota-status ${statusClass}`.trim();
+      this._quotaStatus.dataset.state = exhausted
+        ? 'exhausted'
+        : this._quotaLoading
+          ? 'loading'
+          : statusClass.replace('is-', '') || 'idle';
+    }
+    if (this._quotaRefreshBtn) {
+      this._quotaRefreshBtn.disabled = this._quotaLoading || !valid;
+      this._quotaRefreshBtn.textContent = this._quotaLoading ? '查询中…' : '刷新';
+    }
+    this._renderGroupBadges(this._collectSettings());
   }
 
   private _showFormError(message: string): void {
@@ -3206,6 +3481,9 @@ export class WorkbenchUI {
       case 'fetch-models':
         void this._fetchModels();
         break;
+      case 'refresh-cf-quota':
+        void this._refreshCloudflareQuota();
+        break;
       case 'clear-cache': {
         const cleared = this._runner.clearAnswerCache();
         this._toastMessage(
@@ -3296,6 +3574,27 @@ export class WorkbenchUI {
     }
     if (target.dataset.field === 'stt_engine' || target.dataset.field === 'tts_engine') {
       this._syncSpeechFieldVisibility();
+      if (target.dataset.field === 'stt_engine') this._syncCloudflareQuota(true);
+      return;
+    }
+    if (
+      target.dataset.field === 'stt_cloudflare_account_id' ||
+      target.dataset.field === 'stt_api_key'
+    ) {
+      // 编辑 Cloudflare 凭证时只刷新面板有效性（使「刷新」按钮可用/禁用），不自动发请求。
+      if (this._quotaBox && !this._quotaBox.hidden) {
+        const key = `${this._fieldValue('stt_cloudflare_account_id').trim()}|${this._fieldValue('stt_api_key').trim()}`;
+        if (key !== this._quotaKey) {
+          this._quotaKey = key;
+          this._quotaResult = null;
+          this._quotaFetchedAt = 0;
+          if (this._quotaLoading) {
+            this._quotaSeq += 1;
+            this._quotaLoading = false;
+          }
+        }
+        this._renderCloudflareQuota();
+      }
       return;
     }
     if (role === 'log-filter') {
@@ -3322,6 +3621,7 @@ export class WorkbenchUI {
       if (tab === 'logs') this._renderLogs(this._snapshot);
       if (tab === 'tasks') this._renderTasks(this._snapshot);
     }
+    if (tab === 'settings') this._syncCloudflareQuota(false);
     if (persist) this._saveLayout();
   }
 

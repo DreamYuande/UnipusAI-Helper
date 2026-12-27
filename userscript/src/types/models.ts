@@ -231,7 +231,7 @@ export interface GradingRecord {
 }
 
 export type SkipRecordMode = 'off' | 'follow_aloud' | 'all';
-export type SttEngine = 'openai' | 'tencent' | 'deepseek';
+export type SttEngine = 'openai' | 'tencent' | 'deepseek' | 'cloudflare';
 export type TtsEngine = 'openai' | 'custom' | 'off';
 
 export interface UserConfig {
@@ -260,6 +260,7 @@ export interface UserConfig {
   stt_base_url: string;
   stt_api_key: string;
   stt_model: string;
+  stt_cloudflare_account_id: string;
   stt_tencent_app_id: string;
   stt_tencent_secret_id: string;
   stt_tencent_secret_key: string;

@@ -36,6 +36,7 @@ export const DEFAULT_CONFIG: UserConfig = {
   stt_base_url: '',
   stt_api_key: '',
   stt_model: 'whisper-1',
+  stt_cloudflare_account_id: '',
   stt_tencent_app_id: '',
   stt_tencent_secret_id: '',
   stt_tencent_secret_key: '',
@@ -52,7 +53,7 @@ export const DEFAULT_CONFIG: UserConfig = {
   vocab_record_enabled: true,
 };
 
-const STT_ENGINES: readonly SttEngine[] = ['openai', 'tencent', 'deepseek'];
+const STT_ENGINES: readonly SttEngine[] = ['openai', 'tencent', 'deepseek', 'cloudflare'];
 const TTS_ENGINES: readonly TtsEngine[] = ['openai', 'custom', 'off'];
 
 function asRecord(raw: unknown): Record<string, unknown> {
@@ -145,6 +146,10 @@ export function validateConfig(raw: unknown): UserConfig {
     stt_base_url: asString(data.stt_base_url, DEFAULT_CONFIG.stt_base_url),
     stt_api_key: asString(data.stt_api_key, DEFAULT_CONFIG.stt_api_key),
     stt_model: asString(data.stt_model, DEFAULT_CONFIG.stt_model),
+    stt_cloudflare_account_id: asString(
+      data.stt_cloudflare_account_id,
+      DEFAULT_CONFIG.stt_cloudflare_account_id,
+    ),
     stt_tencent_app_id: asString(data.stt_tencent_app_id, DEFAULT_CONFIG.stt_tencent_app_id),
     stt_tencent_secret_id: asString(data.stt_tencent_secret_id, DEFAULT_CONFIG.stt_tencent_secret_id),
     stt_tencent_secret_key: asString(data.stt_tencent_secret_key, DEFAULT_CONFIG.stt_tencent_secret_key),
