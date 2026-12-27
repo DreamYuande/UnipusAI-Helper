@@ -1898,8 +1898,8 @@ export class WorkbenchUI {
     sttPreset.dataset.role = 'stt-preset';
     for (const [value, label] of [
       ['', '选择 STT 方案...'],
-      ['cloud_tencent', '腾讯云 ASR（推荐，支持防盗链音频）'],
-      ['cloud_deepseek', 'DeepSeek ASR'],
+      ['cloud_tencent', '腾讯云 ASR（支持防盗链音频）'],
+      ['cloud_deepseek', 'DeepSeek ASR（推荐）'],
       ['cloud_cloudflare', 'Cloudflare Workers AI（Whisper Large v3 Turbo）'],
       ['cloud_siliconflow', '硅基流动 SiliconFlow'],
       ['cloud_openai', 'OpenAI'],

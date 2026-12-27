@@ -198,14 +198,16 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ---
 
-## 最新更新 · v1.0.0-rc.4
+## 最新更新 · v1.0.0-rc.5
 
-本次修复两项影响作答质量的问题：DashScope 上 DeepSeek V4 的思考强度选择不生效，以及新版布局听力题音频被跳过转写。
+本次调整语音转写策略：Cloudflare Workers AI 不再分片，整段音频一次上传识别；DeepSeek ASR 继续按 110 秒分片；STT 预设中改为推荐 DeepSeek ASR。
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)
-- `[fix]` `deepseek-v4.1-flash` 等 DashScope DeepSeek V4 模型会忽略 `thinking_budget`；现改为发送 `enable_thinking` + `reasoning_effort`，所选思考强度真正生效，`max_tokens` 仍按答案预算 + 思考预留计算
-- `[fix]` 修复新版 CSS Modules 听力题把 `<audio>` 通过 React Portal 挂载到题目容器之外、被误判「该页不需要作答」并跳过音频转写的问题；现在会从整页收集音频 URL 完成转写，再把转写内容发给模型作答
-- 上一版（v1.0.0-rc.3）已包含：设置页 **「思考强度」**、答案 / 思考 token 预算、思考耗尽重试上限 131072、**正确率优先**的提示词
+- `[change]` **Cloudflare ASR 整段上传**：不再复用 DeepSeek 的 110 秒分片，改为整段音频转成 16kHz WAV 后单次请求识别，避免长音频在分片边界处截断单词
+- `[change]` **DeepSeek ASR 保持分片**：长音频仍按 110 秒切片上传，兼容其单请求 120 秒 / 8 MiB 限制
+- `[change]` 设置页 STT 预设中「推荐」标记从腾讯云 ASR 改为 **DeepSeek ASR**
+- 上一版（v1.0.0-rc.4）已包含：DashScope DeepSeek V4 思考强度修复、听力题音频被 React Portal 误跳过转写修复
+
 
 ---
 

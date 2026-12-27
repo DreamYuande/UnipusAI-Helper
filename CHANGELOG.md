@@ -10,6 +10,15 @@
 
 ---
 
+## Userscript v1.0.0-rc.5（2026-12-28）
+
+本版本调整语音转写策略并更新 STT 预设中的推荐项。
+
+- `[change]` Cloudflare Workers AI ASR 不再分片：整段音频解码为单个 16kHz 单声道 WAV 后一次请求上传，避免长音频在分片边界截断单词；DeepSeek ASR 继续按 110 秒分片上传
+- `[change]` 设置页 STT 预设中「推荐」标记从腾讯云 ASR 改为 DeepSeek ASR（腾讯云预设仍保留「支持防盗链音频」说明）
+
+---
+
 ## Userscript v1.0.0-rc.4（2026-12-27）
 
 本版本修复 DashScope（阿里云百炼）上 DeepSeek V4 系列思考强度不生效，以及新版布局听力题音频被跳过转写的问题。

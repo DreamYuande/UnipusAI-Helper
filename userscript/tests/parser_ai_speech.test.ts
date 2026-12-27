@@ -1852,7 +1852,7 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
   const makeTranscriber = (
     transport: SpeechTransport,
     overrides: Record<string, unknown> = {},
-    chunks: ArrayBuffer[] = [new Uint8Array([1]).buffer],
+    wav: ArrayBuffer | null = new Uint8Array([1]).buffer,
   ) =>
     new AudioTranscriber(
       {
@@ -1864,7 +1864,7 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
       } as never,
       {
         transport,
-        decodeAudioChunks: async () => chunks,
+        decodeAudio: async () => wav,
         sleepFn: async () => undefined,
       },
     );
@@ -1879,8 +1879,9 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
     expect(makeTranscriber(transport, { stt_api_key: '' }).enabled).toBe(false);
   });
 
-  it('uploads base64 WAV chunks as JSON to /ai/run/<model>, joins texts and caches by URL', async () => {
+  it('uploads the whole WAV as a single JSON request (no chunking) and caches by URL', async () => {
     const calls: Array<Parameters<SpeechTransport>[0]> = [];
+    const logs: string[] = [];
     let postCount = 0;
     const transport: SpeechTransport = async (request) => {
       calls.push(request);
@@ -1892,43 +1893,50 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
         status: 200,
         text: JSON.stringify({
           success: true,
-          result: { text: postCount === 1 ? '  Hello ' : ' world  ', word_count: 2 },
+          result: { text: '  Hello world  ', word_count: 2 },
           errors: [],
           messages: [],
         }),
       };
     };
-    const transcriber = makeTranscriber(transport, {}, [
-      new Uint8Array([1, 2]).buffer,
-      new Uint8Array([3, 4, 5]).buffer,
-    ]);
+    const transcriber = new AudioTranscriber(
+      {
+        stt_enabled: true,
+        stt_engine: 'cloudflare',
+        stt_cloudflare_account_id: ACCOUNT,
+        stt_api_key: 'cf-token',
+      } as never,
+      {
+        transport,
+        decodeAudio: async () => new Uint8Array([1, 2]).buffer,
+        sleepFn: async () => undefined,
+        log: (message) => logs.push(message),
+      },
+    );
 
     await expect(transcriber.transcribe('https://cdn.test/clip.mp3#t=2', 'en-US')).resolves.toBe(
       'Hello world',
     );
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({
       url: 'https://cdn.test/clip.mp3',
       method: 'GET',
       responseType: 'arraybuffer',
       headers: { Referer: 'https://ucontent.unipus.cn/' },
     });
-    const posts = calls.slice(1);
-    for (const post of posts) {
-      expect(post.method).toBe('POST');
-      expect(post.url).toBe(ASR_URL);
-      expect(post.timeout).toBe(180);
-      expect(post.headers.Authorization).toBe('Bearer cf-token');
-      expect(post.headers['Content-Type']).toBe('application/json');
-    }
-    const first = JSON.parse(String(posts[0].data)) as Record<string, unknown>;
-    expect(first).toEqual({ audio: 'AQI=', task: 'transcribe', language: 'en' });
-    const second = JSON.parse(String(posts[1].data)) as Record<string, unknown>;
-    expect(second).toEqual({ audio: 'AwQF', task: 'transcribe', language: 'en' });
+    const post = calls[1];
+    expect(post.method).toBe('POST');
+    expect(post.url).toBe(ASR_URL);
+    expect(post.timeout).toBe(180);
+    expect(post.headers.Authorization).toBe('Bearer cf-token');
+    expect(post.headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(String(post.data))).toEqual({ audio: 'AQI=', task: 'transcribe', language: 'en' });
+    expect(postCount).toBe(1);
+    expect(logs.some((line) => line.includes('分片识别'))).toBe(false);
 
     // 同一 URL（忽略 fragment）命中转写缓存，不再发起请求
     await expect(transcriber.transcribe('https://cdn.test/clip.mp3', 'en')).resolves.toBe('Hello world');
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
   });
 
   it('uses the configured model id (URL-encoded per segment) and falls back to the default when empty', async () => {
@@ -1982,7 +1990,7 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
         stt_cloudflare_account_id: ACCOUNT,
         stt_api_key: 'cf-token',
       },
-      { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer], sleepFn: async (ms) => { sleeps.push(ms); }, log: (m) => logs.push(m) },
+      { transport, decodeAudio: async () => new Uint8Array([1]).buffer, sleepFn: async (ms) => { sleeps.push(ms); }, log: (m) => logs.push(m) },
     );
     await expect(transcriber.transcribe('https://a.test/exhausted.mp3')).resolves.toBe('');
     expect(postCount).toBe(1);
@@ -2007,7 +2015,7 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
         stt_cloudflare_account_id: ACCOUNT,
         stt_api_key: 'cf-token',
       },
-      { transport: retryTransport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer], sleepFn: async (ms) => { sleeps.push(ms); } },
+      { transport: retryTransport, decodeAudio: async () => new Uint8Array([1]).buffer, sleepFn: async (ms) => { sleeps.push(ms); } },
     );
     await expect(transcriber.transcribe('https://a.test/retry.mp3')).resolves.toBe('retried ok');
     expect(postCount).toBe(3);
@@ -2021,7 +2029,7 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
     };
     const bad = new AudioTranscriber(
       { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
-      { transport: badTransport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer] },
+      { transport: badTransport, decodeAudio: async () => new Uint8Array([1]).buffer },
     );
     await expect(bad.transcribe('https://a.test/bad.mp3')).resolves.toBe('');
     expect(badCount).toBe(1);
@@ -2037,19 +2045,19 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
     };
     const transcriber = new AudioTranscriber(
       { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
-      { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer], sleepFn: async (ms) => { sleeps.push(ms); } },
+      { transport, decodeAudio: async () => new Uint8Array([1]).buffer, sleepFn: async (ms) => { sleeps.push(ms); } },
     );
     await expect(transcriber.transcribe('https://a.test/always503.mp3')).resolves.toBe('');
     expect(postCount).toBe(3);
     expect(sleeps).toEqual([1200, 2400]);
   });
 
-  it('returns empty on non-JSON responses, success=false, empty chunks and chunk failure, and joins empty chunks', async () => {
+  it('returns empty on non-JSON responses, success=false and empty audio; plain empty text is allowed', async () => {
     const logs: string[] = [];
     let decodeCount = 0;
-    let decodeChunks: ArrayBuffer[] = [new Uint8Array([1]).buffer];
+    let wav: ArrayBuffer | null = new Uint8Array([1]).buffer;
     let postCount = 0;
-    let mode: 'non-json' | 'success-false' | 'ok' = 'non-json';
+    let mode: 'non-json' | 'success-false' | 'ok-empty' = 'non-json';
     const transport: SpeechTransport = async (request) => {
       if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
       postCount += 1;
@@ -2057,15 +2065,15 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
       if (mode === 'success-false') {
         return { status: 200, text: JSON.stringify({ success: false, errors: [{ code: 5001, message: 'bad input' }] }) };
       }
-      return { status: 200, text: JSON.stringify({ success: true, result: { text: postCount === 1 ? '' : 'second' } }) };
+      return { status: 200, text: JSON.stringify({ success: true, result: { text: '' } }) };
     };
     const transcriber = new AudioTranscriber(
       { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
       {
         transport,
-        decodeAudioChunks: async () => {
+        decodeAudio: async () => {
           decodeCount += 1;
-          return decodeChunks;
+          return wav;
         },
         log: (m) => logs.push(m),
       },
@@ -2077,40 +2085,27 @@ describe('AudioTranscriber · Cloudflare Workers AI', () => {
     await expect(transcriber.transcribe('https://a.test/success-false.mp3')).resolves.toBe('');
     expect(logs.some((line) => line.includes('bad input'))).toBe(true);
 
-    // 空分片数组：不发起 POST
-    decodeChunks = [];
-    mode = 'ok';
+    // 音频解码为空：不发起 POST
+    wav = null;
+    mode = 'ok-empty';
     const beforeEmpty = postCount;
     await expect(transcriber.transcribe('https://a.test/empty.mp3')).resolves.toBe('');
     expect(postCount).toBe(beforeEmpty);
     expect(logs.some((line) => line.includes('音频为空，跳过 Cloudflare ASR'))).toBe(true);
-
-    // 第一个分片识别为空串（不算失败），第二个分片有文本 → 返回第二个
-    postCount = 0;
-    decodeChunks = [new Uint8Array([1]).buffer, new Uint8Array([2]).buffer];
-    await expect(transcriber.transcribe('https://a.test/join.mp3')).resolves.toBe('second');
-    expect(postCount).toBe(2);
     expect(decodeCount).toBeGreaterThanOrEqual(3);
+
+    // 模型返回空文本（不算失败）：整段请求一次返回空串
+    wav = new Uint8Array([1, 2]).buffer;
+    await expect(transcriber.transcribe('https://a.test/empty-text.mp3')).resolves.toBe('');
+    expect(postCount).toBe(beforeEmpty + 1);
   });
 
-  it('treats result as a plain string too and returns empty when any chunk fails', async () => {
-    let postCount = 0;
-    let failSecond = false;
+  it('accepts a plain string result and trims surrounding whitespace', async () => {
     const transport: SpeechTransport = async (request) => {
       if (request.method === 'GET') return { status: 200, text: '', response: new Uint8Array([1]).buffer };
-      postCount += 1;
-      if (failSecond && postCount === 2) return { status: 400, text: 'bad' };
-      return { status: 200, text: JSON.stringify({ success: true, result: postCount === 1 ? 'first' : ' second ' }) };
+      return { status: 200, text: JSON.stringify({ success: true, result: '  plain result  ' }) };
     };
-    const make = () =>
-      new AudioTranscriber(
-        { stt_enabled: true, stt_engine: 'cloudflare', stt_cloudflare_account_id: ACCOUNT, stt_api_key: 'cf-token' },
-        { transport, decodeAudioChunks: async () => [new Uint8Array([1]).buffer, new Uint8Array([2]).buffer] },
-      );
-    await expect(make().transcribe('https://a.test/string-result.mp3')).resolves.toBe('first second');
-    postCount = 0;
-    failSecond = true;
-    await expect(make().transcribe('https://a.test/partial.mp3')).resolves.toBe('');
-    expect(postCount).toBe(2);
+    const transcriber = makeTranscriber(transport);
+    await expect(transcriber.transcribe('https://a.test/string-result.mp3')).resolves.toBe('plain result');
   });
 });

@@ -2,7 +2,7 @@
  * 浏览器侧语音能力：
  * - `AudioTranscriber`：下载页面音频 → 上传到 OpenAI 兼容 `/audio/transcriptions`、
  *   腾讯云 ASR、DeepSeek ASR（`/v1/tools/asr`）或 Cloudflare Workers AI
- *   （Whisper，浏览器端转 16kHz 单声道 WAV 分片）；
+ *   （Whisper，浏览器端转 16kHz 单声道 WAV 整段上传）；
  * - `SpeechSynthesizer`：OpenAI 兼容 `/audio/speech` 或自定义 TTS URL。
  *
  * 两者都通过可注入的 transport 工作，Vitest 下无需网络；未配置/失败时返回
@@ -41,6 +41,7 @@ export interface SpeechDeps {
   maxPollAttempts?: number;
   decodeMp4ToWav?: (mp4Buffer: ArrayBuffer) => Promise<ArrayBuffer>;
   decodeAudioChunks?: (audioBuffer: ArrayBuffer) => Promise<ArrayBuffer[]>;
+  decodeAudio?: (audioBuffer: ArrayBuffer) => Promise<ArrayBuffer | null>;
 }
 
 export interface SynthDeps {
@@ -551,6 +552,17 @@ export async function mp4BufferToWav16k(mp4Buffer: ArrayBuffer): Promise<ArrayBu
 }
 
 /**
+ * 将整段音频重采样为单个 16kHz 单声道 16-bit PCM WAV（不分片）。
+ * 供 Cloudflare Workers AI Whisper 整段上传；DeepSeek ASR 仍走分片逻辑。
+ */
+export async function decodeAudioToWav16k(audioBytes: ArrayBuffer): Promise<ArrayBuffer | null> {
+  const decoded = await decodeAudioBuffer(audioBytes);
+  const duration = Number.isFinite(decoded.duration) ? decoded.duration : 0;
+  if (duration <= 0) return null;
+  return renderWav16kChunk(decoded, 0, duration, WAV16K_SAMPLE_RATE);
+}
+
+/**
  * 浏览器端解码音频并切成多段 16kHz 单声道 16-bit PCM WAV，
  * 供 DeepSeek ASR（单请求最长 120 秒、8 MiB）分片上传。
  */
@@ -585,6 +597,7 @@ export class AudioTranscriber {
   private readonly _maxPollAttempts: number;
   private readonly _decodeMp4ToWav: (mp4Buffer: ArrayBuffer) => Promise<ArrayBuffer>;
   private readonly _decodeAudioChunks: (audioBuffer: ArrayBuffer) => Promise<ArrayBuffer[]>;
+  private readonly _decodeAudio: (audioBuffer: ArrayBuffer) => Promise<ArrayBuffer | null>;
 
   constructor(config: Partial<UserConfig>, deps: SpeechDeps = {}) {
     this._config = config;
@@ -596,6 +609,7 @@ export class AudioTranscriber {
     this._maxPollAttempts = deps.maxPollAttempts ?? 90;
     this._decodeMp4ToWav = deps.decodeMp4ToWav ?? mp4BufferToWav16k;
     this._decodeAudioChunks = deps.decodeAudioChunks ?? decodeAudioToWav16kChunks;
+    this._decodeAudio = deps.decodeAudio ?? decodeAudioToWav16k;
 
     const engine = config.stt_engine ?? 'openai';
     if (engine === 'tencent') {
@@ -1102,21 +1116,14 @@ export class AudioTranscriber {
       this._log('       下载音频失败');
       return '';
     }
-    const chunks = await this._decodeAudioChunks(audioBytes);
-    if (!chunks.length) {
+    const wav = await this._decodeAudio(audioBytes);
+    if (!wav || wav.byteLength === 0) {
       this._log('       音频为空，跳过 Cloudflare ASR');
       return '';
     }
-    const texts: string[] = [];
-    for (let index = 0; index < chunks.length; index += 1) {
-      if (chunks.length > 1) {
-        this._log(`       Cloudflare ASR 分片识别 ${index + 1}/${chunks.length}`);
-      }
-      const text = await this._transcribeCloudflareChunk(chunks[index], language);
-      if (text === null) return '';
-      if (text) texts.push(text);
-    }
-    return texts.join(' ').replace(/\s+/g, ' ').trim();
+    const text = await this._transcribeCloudflareChunk(wav, language);
+    if (text === null) return '';
+    return text.replace(/\s+/g, ' ').trim();
   }
 }
 
