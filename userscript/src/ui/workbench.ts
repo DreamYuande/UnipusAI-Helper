@@ -128,7 +128,7 @@ export interface WorkbenchUIOptions {
 export const PANEL_STORAGE_KEY = 'unipus.panel.v1';
 export const PANEL_HOST_ID = 'unipus-ai-helper-host';
 /** 仓库地址（标题旁的 GitHub 图标指向这里）。 */
-export const REPO_URL = 'https://github.com/YSJohnson/UnipusAI-Helper';
+export const REPO_URL = 'https://github.com/DreamYuande/UnipusAI-Helper';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** GitHub Octocat 官方 mark（16×16 viewBox，`currentColor` 填充）。 */

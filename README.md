@@ -9,17 +9,17 @@
 </p>
 
 > [!NOTE]
-> 本仓库是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
+> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
 
 <p align="center">
-  <a href="https://github.com/YSJohnson/UnipusAI-Helper/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.1-007AFF"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.1-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
-  <img alt="Release 下载量" src="https://img.shields.io/github/downloads/YSJohnson/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
-  <img alt="jsDelivr 加载量" src="https://img.shields.io/jsdelivr/gh/hy/YSJohnson/UnipusAI-Helper?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue">
+  <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
+  <img alt="jsDelivr 加载量" src="https://img.shields.io/jsdelivr/gh/hy/DreamYuande/UnipusAI-Helper?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue">
 </p>
 
 <p align="center">
-  <a href="https://github.com/YSJohnson/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><b>一键安装脚本</b></a> ·
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><b>一键安装脚本</b></a> ·
   <a href="https://ysjohnson.github.io/UnipusAI-Helper/"><b>在线交互体验</b></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#使用指南">使用指南</a> ·
@@ -66,12 +66,12 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 点击下方链接，在弹出的脚本管理器页面确认安装（后续会自动检查更新，也可随时点击覆盖升级）：
 
-- **[安装 `unipus-ai-helper.user.js`（Latest）](https://github.com/YSJohnson/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js)**
+- **[安装 `unipus-ai-helper.user.js`（Latest）](https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js)**
 
 <details>
 <summary>手动安装或从源码构建</summary>
 
-- **手动拖入**：从 [Releases](https://github.com/YSJohnson/UnipusAI-Helper/releases) 下载 `unipus-ai-helper.user.js` 拖进浏览器确认安装。
+- **手动拖入**：从 [Releases](https://github.com/DreamYuande/UnipusAI-Helper/releases) 下载 `unipus-ai-helper.user.js` 拖进浏览器确认安装。
 - **源码构建（Node.js 18+）**：
   ```bash
   cd userscript && npm install && npm run build
@@ -193,7 +193,7 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 - **如何控分、跳过录音，以及遇到提交限流怎么办？**
   在设置中调整 `target_accuracy`（如 `85` 或 `80-90`）与 `skip_record_mode`（`follow_aloud` / `all`）。触发平台限流（`600001` / `600002`）时脚本会自动停跑并保留勾选，稍后重新点击继续即可。
 - **遇到未适配题型或作答异常如何反馈？**
-  带图题请先确认开启 `screenshot` 并使用多模态模型。反馈时请在题目页打开工作台「日志」→ 点击 **「导出结构」** 与 **「导出」**（已自动脱敏），附在 [Issue](https://github.com/YSJohnson/UnipusAI-Helper/issues) 中。
+  带图题请先确认开启 `screenshot` 并使用多模态模型。反馈时请在题目页打开工作台「日志」→ 点击 **「导出结构」** 与 **「导出」**（已自动脱敏），附在 [Issue](https://github.com/DreamYuande/UnipusAI-Helper/issues) 中。
 
 ---
 
@@ -230,7 +230,7 @@ Python 桌面版（`v3.9.23`）已转入维护模式，不再同步新特性，�
 
 ```powershell
 # Windows
-git clone https://github.com/YSJohnson/UnipusAI-Helper.git
+git clone https://github.com/DreamYuande/UnipusAI-Helper.git
 cd UnipusAI-Helper
 py -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -239,7 +239,7 @@ py -m venv .venv
 
 ```bash
 # macOS
-git clone https://github.com/YSJohnson/UnipusAI-Helper.git
+git clone https://github.com/DreamYuande/UnipusAI-Helper.git
 cd UnipusAI-Helper
 bash scripts/UnipusAI-Helper.command
 ```
@@ -279,8 +279,8 @@ bash scripts/UnipusAI-Helper.command
 - 感谢 [MyUserScripts](https://github.com/SSmJaE/MyUserScripts) 与 [UnipusHelperPro](https://github.com/Duster-Cule/UnipusHelperPro)，官方答案接口的解密与认证方案参考了其公开思路。
 - 感谢 [TG 小树屋](https://t.me/xiaoshuwu/9057) 的推荐，以及所有提交 PR、反馈问题与参与测试的社区贡献者。
 
-<a href="https://github.com/YSJohnson/UnipusAI-Helper/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=YSJohnson/UnipusAI-Helper" alt="Contributors" />
+<a href="https://github.com/DreamYuande/UnipusAI-Helper/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=DreamYuande/UnipusAI-Helper" alt="Contributors" />
 </a>
 
 ---
@@ -289,9 +289,9 @@ bash scripts/UnipusAI-Helper.command
 
 如果这个项目对你有帮助，欢迎点个 Star 支持一下！这对我非常重要！
 
-[![Star History Chart](https://api.star-history.com/svg?repos=YSJohnson/UnipusAI-Helper&type=Date)](https://www.star-history.com/#YSJohnson/UnipusAI-Helper&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=DreamYuande/UnipusAI-Helper&type=Date)](https://www.star-history.com/#DreamYuande/UnipusAI-Helper&Date)
 
-![访问量](https://api.visitorbadge.io/api/visitors?path=YSJohnson%2FUnipusAI-Helper&label=%E8%AE%BF%E9%97%AE%E9%87%8F&countColor=%23007AFF&style=flat)
+![访问量](https://api.visitorbadge.io/api/visitors?path=DreamYuande%2FUnipusAI-Helper&label=%E8%AE%BF%E9%97%AE%E9%87%8F&countColor=%23007AFF&style=flat)
 
 ---
 

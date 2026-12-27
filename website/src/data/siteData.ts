@@ -9,21 +9,21 @@ export const site = {
   versionLabel: 'v1.0.0-rc.1',
   desktopVersion: 'v3.9.23',
   license: 'AGPLv3',
-  repoUrl: 'https://github.com/YSJohnson/UnipusAI-Helper',
+  repoUrl: 'https://github.com/DreamYuande/UnipusAI-Helper',
   installUrl:
-    'https://github.com/YSJohnson/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js',
-  releasesUrl: 'https://github.com/YSJohnson/UnipusAI-Helper/releases',
-  issuesUrl: 'https://github.com/YSJohnson/UnipusAI-Helper/issues',
+    'https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js',
+  releasesUrl: 'https://github.com/DreamYuande/UnipusAI-Helper/releases',
+  issuesUrl: 'https://github.com/DreamYuande/UnipusAI-Helper/issues',
   changelogUrl:
-    'https://github.com/YSJohnson/UnipusAI-Helper/blob/main/CHANGELOG.md',
+    'https://github.com/DreamYuande/UnipusAI-Helper/blob/main/CHANGELOG.md',
   licenseUrl:
-    'https://github.com/YSJohnson/UnipusAI-Helper/blob/main/LICENSE',
+    'https://github.com/DreamYuande/UnipusAI-Helper/blob/main/LICENSE',
   tampermonkeyUrl: 'https://www.tampermonkey.net/',
   scriptcatUrl: 'https://docs.scriptcat.org/',
   ucloudUrl: 'https://ucloud.unipus.cn/home',
   demoCourseUrl:
     'https://ucloud.unipus.cn/app/cmgt/resource-detail/nhce_v4_rw_3',
-  starUrl: 'https://github.com/YSJohnson/UnipusAI-Helper',
+  starUrl: 'https://github.com/DreamYuande/UnipusAI-Helper',
 } as const;
 
 export const navItems = [
@@ -154,14 +154,14 @@ export const sourceBuildCommands = [
 
 export const desktopCommands = {
   windows: [
-    'git clone https://github.com/YSJohnson/UnipusAI-Helper.git',
+    'git clone https://github.com/DreamYuande/UnipusAI-Helper.git',
     'cd UnipusAI-Helper',
     'py -m venv .venv',
     '.venv\\Scripts\\python.exe -m pip install -r requirements.txt',
     '.venv\\Scripts\\python.exe UnipusAI_Helper.py',
   ],
   macos: [
-    'git clone https://github.com/YSJohnson/UnipusAI-Helper.git',
+    'git clone https://github.com/DreamYuande/UnipusAI-Helper.git',
     'cd UnipusAI-Helper',
     'bash scripts/UnipusAI-Helper.command',
   ],
