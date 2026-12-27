@@ -725,6 +725,12 @@ export interface PreprocessAudioOptions {
   doc?: Document | null;
   win?: Window | null;
   audioRoot?: Element;
+  /**
+   * 显式指定的音频 URL（已去掉 #fragment 也可以）。
+   * 用于新布局把原生 <audio> 通过 React Portal 挂到题目容器之外，
+   * 题目容器内找不到 audio、但整页能收集到听力音频的场景。
+   */
+  audioUrls?: string[];
   aiClient?: { addAudioTranscriptIfNew(text: string): boolean; materialMessages?: unknown[] } | null;
   transcriber?: {
     enabled?: boolean;
@@ -742,7 +748,7 @@ export interface PreprocessAudioOptions {
   parser?: V2QuestionParser;
 }
 
-function extractAudioUrls(root: Element | Document): string[] {
+export function extractAudioUrls(root: Element | Document): string[] {
   const urls: string[] = [];
   for (const element of root.querySelectorAll('audio, audio source')) {
     const src = String(element.getAttribute('src') ?? '').trim();
@@ -837,16 +843,28 @@ export async function preprocessAudioTranscriptIfNeeded(
     log('   该页不需要作答，跳过音频转写');
     return true;
   }
-  // 3. 录音 / 纯音频页
-  if (hasRecords(audioRoot, options.win) || (!options.audioRoot && parser.isAudioOnlyPage(doc))) return true;
-  // 4. 无音频
-  if (!hasAudioOnPage(audioRoot, options.win)) return true;
-  // 5. 提取 URL
-  const urls = extractAudioUrls(audioRoot);
-  if (!urls.length) {
-    if (options.audioRoot) return true;
-    log('   未找到有效音频URL，停止当前任务');
-    return false;
+  // 3-5. 提取 URL：优先使用调用方显式给出的 URL（Portal 挂载的音频），
+  // 否则按原有逻辑在当前容器内判断录音 / 纯音频页 / 无音频。
+  let urls: string[];
+  if (options.audioUrls && options.audioUrls.length) {
+    urls = [];
+    for (const raw of options.audioUrls) {
+      const key = String(raw ?? '').trim().split('#')[0];
+      if (key && !urls.includes(key)) urls.push(key);
+    }
+    if (!urls.length) return true;
+  } else {
+    // 3. 录音 / 纯音频页
+    if (hasRecords(audioRoot, options.win) || (!options.audioRoot && parser.isAudioOnlyPage(doc))) return true;
+    // 4. 无音频
+    if (!hasAudioOnPage(audioRoot, options.win)) return true;
+    // 5. 提取 URL
+    urls = extractAudioUrls(audioRoot);
+    if (!urls.length) {
+      if (options.audioRoot) return true;
+      log('   未找到有效音频URL，停止当前任务');
+      return false;
+    }
   }
   // 6. 去重 / 上下文失效
   const state = options.state ?? { processedTabs: new Set<string>(), processedContext: null };

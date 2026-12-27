@@ -46,6 +46,7 @@ export type ReasoningDialect =
   | 'openai'
   | 'openrouter'
   | 'dashscope'
+  | 'dashscope-effort'
   | 'siliconflow'
   | 'hybrid';
 
@@ -196,9 +197,11 @@ export function resolveReasoningProfile(
 
   if (kind === 'deepseek') {
     if (host === 'dashscope') {
+      // DashScope 上的 DeepSeek V4 系列不支持 thinking_budget（v4.1-flash 会直接忽略），
+      // 需要用 enable_thinking + reasoning_effort 控制档位。
       return {
         supported: true,
-        dialect: 'dashscope',
+        dialect: 'dashscope-effort',
         family,
         efforts,
         defaultEffort: 'high',
@@ -321,6 +324,8 @@ export function buildReasoningFields(
       return { reasoning_effort: effort };
     case 'openrouter':
       return { reasoning: { effort } };
+    case 'dashscope-effort':
+      return { enable_thinking: true, reasoning_effort: effort };
     case 'dashscope':
     case 'siliconflow':
     case 'hybrid':

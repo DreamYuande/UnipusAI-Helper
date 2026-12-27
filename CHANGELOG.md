@@ -10,6 +10,15 @@
 
 ---
 
+## Userscript v1.0.0-rc.4（2026-12-27）
+
+本版本修复 DashScope（阿里云百炼）上 DeepSeek V4 系列思考强度不生效，以及新版布局听力题音频被跳过转写的问题。
+
+- `[fix]` DashScope 的 `deepseek-v4.1-flash` 等 DeepSeek V4 模型会忽略 `thinking_budget`；现改为发送 `enable_thinking` + `reasoning_effort`，所选思考强度在阿里云百炼上真正生效，`max_tokens` 仍按答案预算 + 思考预留计算总上限
+- `[fix]` 修复新版 CSS Modules 听力题把 `<audio>` 通过 React Portal 挂载到题目容器之外、导致误判「该页不需要作答」并跳过音频转写的问题：听力题在题目容器内找不到音频时会从整页收集音频 URL 并显式转写，转写结果照常注入 AI 上下文
+
+---
+
 ## Userscript v1.0.0-rc.3（2026-12-27）
 
 本版本新增按模型能力选择的思考强度与思考 token 预算，并把发给模型的提示词改为正确率优先。

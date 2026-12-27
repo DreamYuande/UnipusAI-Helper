@@ -12,7 +12,7 @@
 > 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 语音转写与每日免费额度显示，修复了已完成任务重做时被误跳过的问题，并加入按模型能力选择的**思考强度**与思考 token 预算、正确率优先的提示词（修改日期：2026-12-27）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
 
 <p align="center">
-  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.3-007AFF"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.4-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <a href="https://github.com/DreamYuande/UnipusAI-Helper/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/DreamYuande/UnipusAI-Helper?label=Stars&color=yellow"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
@@ -198,15 +198,14 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ---
 
-## 最新更新 · v1.0.0-rc.3
+## 最新更新 · v1.0.0-rc.4
 
-本次更新新增按模型能力选择的思考强度、思考 token 预算，并把提示词改为正确率优先。
+本次修复两项影响作答质量的问题：DashScope 上 DeepSeek V4 的思考强度选择不生效，以及新版布局听力题音频被跳过转写。
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)
-- `[feat]` 设置页新增 **「思考强度」**：所选模型支持思考时可选档位并按厂商方言发送对应参数（DeepSeek、OpenAI、OpenRouter、DashScope、SiliconFlow 等），不支持思考的模型不发送任何思考参数
-- `[feat]` token 预算区分「最大答案 Token」与「思考预留」：按模型是否把思考计入 `max_tokens` 自动计算上限；接口拒绝上限时自动减半，拒绝思考参数时自动降级为非思考重试
-- `[fix]` 思考耗尽 token（`finish_reason=length`）时重试上限提升到 131072 并按需加倍，不再受旧的 32768 上限限制
-- `[feat]` 系统提示词与题目提示改为 **正确率优先**：审题 → 原文定位 → 逐项排除/代回验证 → 自检 → 按格式输出
+- `[fix]` `deepseek-v4.1-flash` 等 DashScope DeepSeek V4 模型会忽略 `thinking_budget`；现改为发送 `enable_thinking` + `reasoning_effort`，所选思考强度真正生效，`max_tokens` 仍按答案预算 + 思考预留计算
+- `[fix]` 修复新版 CSS Modules 听力题把 `<audio>` 通过 React Portal 挂载到题目容器之外、被误判「该页不需要作答」并跳过音频转写的问题；现在会从整页收集音频 URL 完成转写，再把转写内容发给模型作答
+- 上一版（v1.0.0-rc.3）已包含：设置页 **「思考强度」**、答案 / 思考 token 预算、思考耗尽重试上限 131072、**正确率优先**的提示词
 
 ---
 

@@ -127,6 +127,18 @@ describe('resolveReasoningProfile', () => {
       combinedBudget: false,
     });
     expect(
+      resolveReasoningProfile(
+        'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        'deepseek-v4.1-flash',
+      ),
+    ).toMatchObject({
+      supported: true,
+      dialect: 'dashscope-effort',
+      efforts: ['low', 'high', 'max'],
+      combinedBudget: true,
+      preferMaxCompletionTokens: false,
+    });
+    expect(
       resolveReasoningProfile('https://api.siliconflow.cn/v1', 'deepseek-ai/DeepSeek-V3.2'),
     ).toMatchObject({
       supported: true,
@@ -242,6 +254,15 @@ describe('planTokenBudget & buildReasoningFields', () => {
       enable_thinking: true,
       thinking_budget: 16384,
     });
+
+    const dashscopeDeepseek = resolveReasoningProfile(
+      'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      'deepseek-v4.1-flash',
+    );
+    expect(buildReasoningFields(dashscopeDeepseek, 'max', 98304)).toEqual({
+      enable_thinking: true,
+      reasoning_effort: 'max',
+    });
   });
 });
 
@@ -320,6 +341,28 @@ describe('OpenAICompatibleClient · reasoning', () => {
       enable_thinking: true,
       thinking_budget: 4096,
     });
+  });
+
+  it('uses reasoning_effort for DeepSeek V4.1 Flash on DashScope (thinking_budget is ignored there)', async () => {
+    const { transport, bodies } = makeTransport(() => successAnswer('A'));
+    const client = new OpenAICompatibleClient({
+      config: config({
+        base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        model: 'deepseek-v4.1-flash',
+        reasoning_effort: 'low',
+      }),
+      transport,
+    });
+    await expect(client.ask('q')).resolves.toBe('A');
+    expect(bodies[0]).toMatchObject({
+      model: 'deepseek-v4.1-flash',
+      max_tokens: 32768 + 4096,
+      enable_thinking: true,
+      reasoning_effort: 'low',
+    });
+    expect(bodies[0].thinking_budget).toBeUndefined();
+    expect(bodies[0].max_completion_tokens).toBeUndefined();
+    expect(bodies[0].thinking).toBeUndefined();
   });
 
   it('uses the unified reasoning object on OpenRouter', async () => {

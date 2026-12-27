@@ -78,6 +78,7 @@ import {
 } from './v3Parser';
 import { preparePublishAnswers, PublishAnswerExecutor, type SubmitStatus } from './v3Executor';
 import {
+  extractAudioUrls as extractPageAudioUrls,
   preprocessAudioTranscriptIfNeeded as defaultPreprocessAudio,
   solveAudioQuestion as defaultSolveAudio,
   solveVideoQuestion as defaultSolveVideo,
@@ -1311,6 +1312,28 @@ export class TaskOrchestrator {
           const audioRoot = questionRoot.querySelector('audio[src], audio source[src]')
             ? questionRoot
             : null;
+          // 新布局（CSS Modules）常把 <audio> 通过 React Portal 挂在应用根部，
+          // 不在 .questions / .questions--question-* 容器里；此时题目容器内查不到音频。
+          // 对听力题从整页收集音频 URL，避免被误判成「该页不需要作答」而跳过转写。
+          let audioUrls: string[] | undefined;
+          let skipTranscription =
+            options.skipTranscription ??
+            (groupQuestions.every((question) => RECORD_TYPES.has(questionTypeName(question))) ||
+              groupQuestions.some((question) => questionTypeName(question) === 'VIDEO'));
+          if (!audioRoot && !skipTranscription) {
+            // 题型可能因页面 directions 未被解析而落成 SINGLE_CHOICE，因此再用页面方向文本兜底。
+            const listeningGroup =
+              groupQuestions.some((question) => {
+                const name = questionTypeName(question);
+                return name === 'LISTENING_CHOICE' || name === 'LISTENING_FILL_IN';
+              }) || /\b(?:listen|hear|audio)\b/i.test(extractDirectionsFromPage(doc));
+            const pageUrls = listeningGroup ? extractPageAudioUrls(doc) : [];
+            if (pageUrls.length) {
+              audioUrls = pageUrls;
+            } else {
+              skipTranscription = true;
+            }
+          }
           await this._preprocessItestAudio(groupQuestions, signal);
           const isItestGroup = groupQuestions.some((question) =>
             question.group?.classList.contains('itest-ques-set'),
@@ -1320,13 +1343,10 @@ export class TaskOrchestrator {
               doc,
               win,
               audioRoot: audioRoot ?? undefined,
+              audioUrls,
               aiClient: this.aiClient as never,
               transcriber: this.transcriber as never,
-              skipTranscription:
-                !audioRoot ||
-                (options.skipTranscription ??
-                  (groupQuestions.every((question) => RECORD_TYPES.has(questionTypeName(question))) ||
-                    groupQuestions.some((question) => questionTypeName(question) === 'VIDEO'))),
+              skipTranscription,
               stopRequested: () => this._stop(signal),
               // 低分重做时禁用预取（onTranscript 会启动预取答案）。
               onTranscript:

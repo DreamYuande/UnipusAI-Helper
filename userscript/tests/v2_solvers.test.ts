@@ -1586,6 +1586,36 @@ describe('media and speaking solvers', () => {
     ).toBe(true);
   });
 
+  it('transcribes explicit portal audio URLs without local <audio> or visible-player checks', async () => {
+    const { win, doc } = createWindow(`
+      <div class="layoutBody-container">
+        <div class="record-button"></div>
+        <div class="questions"></div>
+      </div>
+    `);
+    const transcribe = vi.fn(async (url: string) => `Transcript from ${url}`);
+    const addAudioTranscriptIfNew = vi.fn(() => true);
+    const ok = await preprocessAudioTranscriptIfNeeded({
+      doc,
+      win,
+      audioRoot: doc.querySelector('.layoutBody-container')!,
+      audioUrls: [
+        ' https://ucontent.cdn.unipus.cn/edx/news.mp3#duration=82&t=.mp3 ',
+        'https://ucontent.cdn.unipus.cn/edx/news.mp3',
+        '',
+        '   ',
+      ],
+      aiClient: { addAudioTranscriptIfNew, materialMessages: [] as unknown[] },
+      transcriber: { enabled: true, transcribe },
+    });
+    expect(ok).toBe(true);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(transcribe).toHaveBeenCalledWith('https://ucontent.cdn.unipus.cn/edx/news.mp3', 'en');
+    expect(addAudioTranscriptIfNew).toHaveBeenCalledWith(
+      'Transcript from https://ucontent.cdn.unipus.cn/edx/news.mp3',
+    );
+  });
+
   it('answers oral-aloud and stops by elapsed time, not the countdown value', async () => {
     const { win, doc } = createWindow(`
       <div class="layoutBody-container"><div class="p-oral-aloud">
@@ -4587,6 +4617,72 @@ describe('Issue #82 · banked-cloze block splitting and video-to-next-page tasks
     expect(ok).toBe(true);
     expect(transcribe).toHaveBeenCalledWith('https://ucontent.cdn.unipus.cn/interview.mp3', 'en');
     expect(addAudioTranscriptIfNew).toHaveBeenCalled();
+  });
+
+  it('transcribes a Portal-mounted hidden <audio> for CSS-Module listening questions outside the question container', async () => {
+    const { win, doc } = createWindow(`
+      <div id="root"><div id="rootContainer"><div class="transitionGroup">
+        <audio src="https://ucontent.cdn.unipus.cn/edx/news.mp3#duration=82&t=.mp3"></audio>
+        <div class="Image"><div id="pageLayout"><div class="pclayout--flowLayoutScroll-1kc7C">
+          <div id="main-top" class="pclayout--main-top-xcg9I">
+            <div class="layout-direction-container"><div class="component-htmlview">Listen to a news report and choose the best answer to the questions you hear.</div></div>
+            <div class="questions">
+              <div class="questions--question-3Yw9p">
+                <div class="questions--questionDefault-2XLzl">
+                  <div class="questions--questionDefault-2XLzl">
+                    <div>1.</div>
+                    <ul class="single-choice--options-29v2W">
+                      <li><label class="clearfix"><input type="radio" name="news-1" value="A"> A. 50.</label></li>
+                      <li><label class="clearfix"><input type="radio" name="news-1" value="B"> B. 90.</label></li>
+                      <li><label class="clearfix"><input type="radio" name="news-1" value="C"> C. 59.</label></li>
+                      <li><label class="clearfix"><input type="radio" name="news-1" value="D"> D. 65.</label></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="pclayout--submitContainer-3wB2J"><button type="button">提交</button></div>
+          </div>
+        </div></div></div>
+      </div></div></div>
+    `);
+    // React Portal 挂载的隐藏 <audio>：0x0、display:none，且不在 .questions 里。
+    const audio = doc.querySelector('audio')!;
+    audio.style.display = 'none';
+    audio.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    expect(doc.querySelector('.questions')!.querySelector('audio')).toBeNull();
+    const questions = new V2QuestionParser({ win }).parseAll(doc);
+    expect(questions.map((question) => question.q_type)).toEqual([QuestionType.LISTENING_CHOICE]);
+
+    const materialMessages: Array<{ role: string; content: string }> = [];
+    const addAudioTranscriptIfNew = vi.fn((text: string) => {
+      materialMessages.push({ role: 'user', content: `【听力音频转写】\n\n${text}` });
+      return true;
+    });
+    const transcribe = vi.fn(
+      async () => 'News report: About four million people were left without electricity after the storm.',
+    );
+    const ask = vi.fn(async () => 'C');
+    const logs: string[] = [];
+    const orchestrator = new TaskOrchestrator({
+      config: baseConfig({ api_key: 'k', base_url: 'https://api.test/v1', model: 'm', auto_submit: false }),
+      win,
+      aiClient: { enabled: true, ask, addAudioTranscriptIfNew, materialMessages },
+      transcriber: { enabled: true, transcribe },
+      answerProvider: null,
+      sleepFn: async () => undefined,
+      log: (message: string) => logs.push(message),
+    });
+    const result = await orchestrator.solveV2Task({ doc, win, readyTimeoutMs: 0 });
+
+    expect(result.outcome).toBe('done');
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(transcribe).toHaveBeenCalledWith('https://ucontent.cdn.unipus.cn/edx/news.mp3', 'en');
+    expect(addAudioTranscriptIfNew).toHaveBeenCalledWith(expect.stringContaining('four million people'));
+    expect(materialMessages.some((message) => message.content.includes('four million people'))).toBe(true);
+    expect(logs.join('\n')).not.toContain('该页不需要作答，跳过音频转写');
+    expect((doc.querySelector('input[name="news-1"][value="C"]') as HTMLInputElement).checked).toBe(true);
   });
 
   it('parses CSS-Module questions--questionDefault-* with ul.single-choice--options-* radio choices', () => {
