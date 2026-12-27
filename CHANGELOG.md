@@ -10,6 +10,17 @@
 
 ---
 
+## Userscript v1.0.0-rc.3（2026-12-27）
+
+本版本新增按模型能力选择的思考强度与思考 token 预算，并把发给模型的提示词改为正确率优先。
+
+- `[feat]` 设置页新增 **「思考强度」**：随所选模型动态启用或禁用；支持思考的模型可按档位发送对应厂商参数（DeepSeek `thinking` + `reasoning_effort`、OpenAI `reasoning_effort`、OpenRouter `reasoning.effort`、DashScope / SiliconFlow / 通用网关 `enable_thinking` + `thinking_budget`），不支持思考的模型不发送任何思考参数
+- `[feat]` token 预算拆分「最大答案 Token」（最低按 32768）与「思考预留」：按模型是否把思考计入 `max_tokens` 自动计算总上限；接口拒绝上限时自动减半并同步收缩思考预算，拒绝思考参数时自动降级为非思考模式重试
+- `[fix]` 思考耗尽 token（`finish_reason=length`）时重试上限提升到 131072 并按需加倍，不再受旧的 32768 上限限制
+- `[feat]` 系统提示词与题目提示改为 **正确率优先**：先审题、回原文定位、逐项排除与代回验证、自检后再按题型格式输出答案
+
+---
+
 ## Userscript v1.0.0-rc.2（2026-12-27）
 
 本版本在 v1.0.0-rc.1 基础上新增 Cloudflare Workers AI 语音转写，并修复重做已完成任务时被自动跳过的问题。

@@ -12,6 +12,13 @@
  */
 
 import { DEFAULT_CONFIG, validateConfig } from '../core/config';
+import {
+  planTokenBudget,
+  REASONING_EFFORT_LABELS,
+  REASONING_EFFORT_VALUES,
+  resolveReasoningEffort,
+  resolveReasoningProfile,
+} from '../core/reasoning';
 import { gmGetValue, gmRegisterMenuCommand, gmSetValue } from '../core/gm';
 import { parseTargetAccuracy } from '../core/accuracyControl';
 import { validateAnswerApiHost } from '../api/answerApi';
@@ -34,6 +41,7 @@ import type {
   CatalogTask,
   LogEntry,
   LogLevel,
+  ReasoningEffort,
   UserConfig,
 } from '../types/models';
 import { WORKBENCH_STYLES } from './styles';
@@ -488,6 +496,9 @@ export class WorkbenchUI {
   /** 「拉取模型清单」成功后出现的动态模型下拉框及其整行容器。 */
   private _modelList: HTMLSelectElement | null = null;
   private _modelListRow: HTMLElement | null = null;
+  private _reasoningRow: HTMLElement | null = null;
+  private _reasoningSelect: HTMLSelectElement | null = null;
+  private _reasoningHint: HTMLElement | null = null;
   private _formError: HTMLElement | null = null;
   private _formNote: HTMLElement | null = null;
   private _importBox: HTMLElement | null = null;
@@ -1704,6 +1715,24 @@ export class WorkbenchUI {
     this._modelListRow = modelListRow;
     group.appendChild(modelListRow);
 
+    // 思考强度：随模型能力动态启用/禁用，下方显示 token 预算拆分
+    const reasoningRow = this._el('div', 'uph-field');
+    const reasoningLabel = this._el('label', 'uph-field-label', '思考强度');
+    reasoningLabel.setAttribute('for', 'uph-reasoning_effort');
+    const reasoningCtrl = this._el('div', 'uph-field-control');
+    const reasoningSelect = this._el('select', 'uph-select');
+    reasoningSelect.id = 'uph-reasoning_effort';
+    reasoningSelect.dataset.field = 'reasoning_effort';
+    reasoningSelect.dataset.role = 'reasoning-effort';
+    reasoningCtrl.appendChild(reasoningSelect);
+    const reasoningHint = this._el('div', 'uph-field-hint', '');
+    reasoningRow.append(reasoningLabel, reasoningCtrl, reasoningHint);
+    this._fields.set('reasoning_effort', reasoningSelect);
+    this._reasoningRow = reasoningRow;
+    this._reasoningSelect = reasoningSelect;
+    this._reasoningHint = reasoningHint;
+    group.appendChild(reasoningRow);
+
     const statusRow = this._el('div', 'uph-field');
     statusRow.appendChild(this._el('label', 'uph-field-label', '接口状态'));
     const controls = this._el('div', 'uph-field-control');
@@ -1725,9 +1754,12 @@ export class WorkbenchUI {
     );
     this._field(
       more.body,
-      '最大 Token',
+      '最大答案 Token',
       'max_tokens',
       this._textInput('max_tokens', 'number'),
+      {
+        hint: '最终答案预算（最低按 32768 计）；开启思考时会额外预留思考 token，见「思考强度」下方的预算说明',
+      },
     );
     this._field(
       more.body,
@@ -2741,6 +2773,7 @@ export class WorkbenchUI {
       if (input.type === 'checkbox') (input as HTMLInputElement).checked = Boolean(raw);
       else input.value = String(raw ?? '');
     }
+    this._syncReasoningControls(config);
     this._renderGroupBadges(config);
     this._syncSpeechFieldVisibility();
     this._syncPresetSelections(config);
@@ -2750,6 +2783,54 @@ export class WorkbenchUI {
   private _matchAiProvider(baseUrl: string | undefined): string {
     const url = String(baseUrl ?? '').toLowerCase();
     return AI_PROVIDER_PRESETS.find((item) => url.includes(item.match))?.id ?? 'custom';
+  }
+
+  private _validReasoningEffort(raw: unknown): ReasoningEffort {
+    const value = String(raw ?? '').trim().toLowerCase();
+    return (REASONING_EFFORT_VALUES as readonly string[]).includes(value)
+      ? (value as ReasoningEffort)
+      : DEFAULT_CONFIG.reasoning_effort;
+  }
+
+  private _syncReasoningControls(config: UserConfig): void {
+    const select = this._reasoningSelect;
+    const hint = this._reasoningHint;
+    if (!select || !hint) return;
+    const model = String(config.model ?? '').trim();
+    const profile = resolveReasoningProfile(config.base_url, model);
+    const resolved = resolveReasoningEffort(profile, config.reasoning_effort);
+    select.replaceChildren();
+    if (!profile.supported || !resolved) {
+      const fallback = this._validReasoningEffort(config.reasoning_effort);
+      const option = this._el(
+        'option',
+        undefined,
+        model ? '当前模型不支持思考（不发送思考参数）' : '请先填写或选择模型',
+      );
+      option.value = fallback;
+      select.appendChild(option);
+      select.value = fallback;
+      select.disabled = true;
+      hint.textContent = model
+        ? '未识别为思考模型：不发送思考参数，也不会额外预留思考 token。'
+        : '填写模型 ID 或从清单选择模型后，会显示它支持的思考强度与 token 预算。';
+      this._reasoningRow?.classList.toggle('is-disabled', true);
+      return;
+    }
+    for (const effort of profile.efforts) {
+      const option = this._el('option', undefined, REASONING_EFFORT_LABELS[effort]);
+      option.value = effort;
+      select.appendChild(option);
+    }
+    select.disabled = false;
+    select.value = resolved;
+    const plan = planTokenBudget(config.max_tokens, profile, resolved);
+    const format = (value: number) => value.toLocaleString('en-US');
+    hint.textContent = profile.combinedBudget
+      ? `答案预算 ${format(plan.answerTokens)} + 思考预留 ${format(plan.reasoningTokens)} = 合计上限 ${format(plan.totalTokens)} tokens（max_tokens 包含思考）`
+      : `答案预算 ${format(plan.answerTokens)} tokens + 思考预算 ${format(plan.reasoningTokens)} tokens（分开计）`;
+    hint.textContent += '；若接口拒绝思考参数会自动按非思考模式重试。';
+    this._reasoningRow?.classList.toggle('is-disabled', false);
   }
 
   private _syncPresetSelections(config: UserConfig): void {
@@ -3595,6 +3676,15 @@ export class WorkbenchUI {
         }
         this._renderCloudflareQuota();
       }
+      return;
+    }
+    if (
+      target.dataset.field === 'model' ||
+      target.dataset.field === 'base_url' ||
+      target.dataset.field === 'reasoning_effort' ||
+      target.dataset.field === 'max_tokens'
+    ) {
+      this._syncReasoningControls(this._collectSettings());
       return;
     }
     if (role === 'log-filter') {

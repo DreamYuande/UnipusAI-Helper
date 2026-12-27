@@ -6047,6 +6047,96 @@ describe('AppRunner · v3 content iframe readiness', () => {
     ui.destroy();
   });
 
+  it('enables 思考强度 only for thinking-capable models and explains the token budget', () => {
+    const { win, doc } = createWindow('<!doctype html><html><body></body></html>');
+    const runner = new FakeRunner(makeSnapshot({ config: makeConfig() }));
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    shadow.querySelector<HTMLButtonElement>('[data-tab="settings"]')!.click();
+
+    const select = shadow.querySelector<HTMLSelectElement>('[data-role="reasoning-effort"]')!;
+    const hint = select.closest<HTMLElement>('.uph-field')!.querySelector<HTMLElement>('.uph-field-hint')!;
+    // 未知模型：不显示档位、不发送思考参数
+    expect(select.disabled).toBe(true);
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      '当前模型不支持思考（不发送思考参数）',
+    ]);
+    expect(hint.textContent).toContain('未识别为思考模型');
+
+    const address = shadow.querySelector<HTMLInputElement>('[data-field="base_url"]')!;
+    address.value = 'https://api.deepseek.com/v1';
+    address.dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(select.disabled).toBe(true);
+
+    const model = shadow.querySelector<HTMLInputElement>('[data-field="model"]')!;
+    model.value = 'deepseek-v4-pro';
+    model.dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(select.disabled).toBe(false);
+    expect([...select.options].map((option) => option.value)).toEqual(['low', 'high', 'max']);
+    expect([...select.options].map((option) => option.textContent)).toEqual(['低', '高', '最高']);
+    expect(select.value).toBe('high');
+    expect(hint.textContent).toContain('答案预算 32,768 + 思考预留 32,768 = 合计上限 65,536 tokens');
+    expect(hint.textContent).toContain('max_tokens 包含思考');
+
+    select.value = 'max';
+    select.dispatchEvent(new win.Event('change', { bubbles: true }));
+    expect(hint.textContent).toContain('思考预留 98,304');
+    expect(hint.textContent).toContain('合计上限 131,072 tokens');
+    shadow.querySelector<HTMLButtonElement>('[data-action="save-config"]')!.click();
+    expect(runner.snapshot().config.reasoning_effort).toBe('max');
+
+    // 换成 GPT-5.2：档位变为 low/medium/high/xhigh，之前选的 max 回落到默认 high
+    address.value = 'https://api.openai.com/v1';
+    address.dispatchEvent(new win.Event('input', { bubbles: true }));
+    model.value = 'gpt-5.2';
+    model.dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(select.disabled).toBe(false);
+    expect([...select.options].map((option) => option.value)).toEqual(['low', 'medium', 'high', 'xhigh']);
+    expect(select.value).toBe('high');
+    shadow.querySelector<HTMLButtonElement>('[data-action="save-config"]')!.click();
+    expect(runner.snapshot().config.reasoning_effort).toBe('high');
+    ui.destroy();
+  });
+
+  it('shows separate thinking budgets on DashScope and enables 思考强度 after picking a fetched model', async () => {
+    const { win, doc } = createWindow('<!doctype html><html><body></body></html>');
+    const runner = new FakeRunner(
+      makeSnapshot({
+        config: makeConfig({
+          base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+          model: 'qwen3.8-max',
+          reasoning_effort: 'medium',
+        }),
+      }),
+    );
+    const ui = new WorkbenchUI({ win, doc, runner: runner as unknown as AppRunner });
+    const shadow = doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    shadow.querySelector<HTMLButtonElement>('[data-tab="settings"]')!.click();
+
+    const select = shadow.querySelector<HTMLSelectElement>('[data-role="reasoning-effort"]')!;
+    const hint = select.closest<HTMLElement>('.uph-field')!.querySelector<HTMLElement>('.uph-field-hint')!;
+    expect(select.disabled).toBe(false);
+    expect(select.value).toBe('medium');
+    expect(hint.textContent).toContain('答案预算 32,768 tokens + 思考预算 16,384 tokens（分开计）');
+
+    const address = shadow.querySelector<HTMLInputElement>('[data-field="base_url"]')!;
+    address.value = 'https://api.openai.com/v1';
+    address.dispatchEvent(new win.Event('input', { bubbles: true }));
+    runner.fetchModelsResult = { ok: true, models: ['gpt-5.2'], status: '已拉取 1 个模型' };
+    shadow.querySelector<HTMLButtonElement>('[data-action="fetch-models"]')!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    const modelList = shadow.querySelector<HTMLSelectElement>('[data-role="model-list"]')!;
+    expect(modelList.hidden).toBe(false);
+    modelList.value = 'gpt-5.2';
+    modelList.dispatchEvent(new win.Event('change', { bubbles: true }));
+    expect(shadow.querySelector<HTMLInputElement>('[data-field="model"]')!.value).toBe('gpt-5.2');
+    expect(select.disabled).toBe(false);
+    expect([...select.options].map((option) => option.value)).toEqual(['low', 'medium', 'high', 'xhigh']);
+    expect(select.value).toBe('medium');
+    ui.destroy();
+  });
+
   it('clears previous API keys when switching AI/STT/TTS presets to a different service origin', async () => {
     const { win, doc } = createWindow();
     const runner = new AppRunner({

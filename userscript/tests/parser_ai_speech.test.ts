@@ -626,7 +626,7 @@ describe('OpenAICompatibleClient.ask', () => {
     const retryPrompt = (
       JSON.parse(calls[2].body) as { messages: Array<{ role: string; content: unknown }> }
     ).messages.at(-1);
-    expect(String(retryPrompt?.content)).toContain('不要输出推理过程');
+    expect(String(retryPrompt?.content)).toContain('请把正确率放在第一位');
   });
 
   it('returns null on empty non-length answers and exhausted retries', async () => {

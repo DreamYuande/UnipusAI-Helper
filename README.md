@@ -9,10 +9,10 @@
 </p>
 
 > [!NOTE]
-> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 语音转写与每日免费额度显示，并修复已完成任务重做时被误跳过的问题（修改日期：2026-12-27）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
+> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 语音转写与每日免费额度显示，修复了已完成任务重做时被误跳过的问题，并加入按模型能力选择的**思考强度**与思考 token 预算、正确率优先的提示词（修改日期：2026-12-27）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
 
 <p align="center">
-  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.2-007AFF"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.3-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <a href="https://github.com/DreamYuande/UnipusAI-Helper/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/DreamYuande/UnipusAI-Helper?label=Stars&color=yellow"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
@@ -103,7 +103,7 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 大模型用于做主观题/开启了AI兜底的选项 建议填写
 
 - **主观题 / AI 兜底**：切到工作台 **「设置」** 页 → 在 **「选择提供商」** 中选用预设（或保持自定义 OpenAI 兼容接口）→ 填写 **接口地址**、**API Key** 与 **模型名称**（也可点击 **「拉取模型清单」** 直接选择）→ 点击 **「测试接口」** 确认连通 → 点击 **「保存配置」**。
-- **按需扩展**：带图题可在「更多模型参数」中开启 **「题目截图答题」** 并搭配多模态模型；听力转写与无样音自由口语可在 **「语音识别与合成 (STT / TTS)」** 中配置在线接口（支持腾讯云 ASR、DeepSeek ASR、Cloudflare Workers AI 与 OpenAI 兼容 Whisper 等；Cloudflare 引擎会在设置页显示每日免费额度及重置时间）。
+- **按需扩展**：带图题可在「更多模型参数」中开启 **「题目截图答题」** 并搭配多模态模型；AI 接口会按所选模型自动判断是否支持思考——支持时可在「思考强度」选择档位并自动预留思考 token，不支持的模型不发送任何思考参数；听力转写与无样音自由口语可在 **「语音识别与合成 (STT / TTS)」** 中配置在线接口（支持腾讯云 ASR、DeepSeek ASR、Cloudflare Workers AI 与 OpenAI 兼容 Whisper 等；Cloudflare 引擎会在设置页显示每日免费额度及重置时间）。
 
 ### 2. 进入课程目录页并扫描任务
 
@@ -198,15 +198,15 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ---
 
-## 最新更新 · v1.0.0-rc.2
+## 最新更新 · v1.0.0-rc.3
 
-本次更新新增 Cloudflare Workers AI 语音转写与每日额度显示，并修复已完成任务重做时被自动跳过的问题。
+本次更新新增按模型能力选择的思考强度、思考 token 预算，并把提示词改为正确率优先。
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)
-- `[feat]` 新增 **Cloudflare Workers AI ASR** 引擎（默认 `@cf/openai/whisper-large-v3-turbo`），支持 WAV 分片转写、失败重试与额度耗尽识别
-- `[feat]` 设置页新增 Cloudflare 每日免费额度面板：显示已用 / 剩余 Neurons 与下次重置时间（UTC 00:00），额度耗尽时高亮提示「当日额度已耗尽」
-- `[fix]` 修复 U 校园 `course-v2` 重做已完成任务时，页面选项仍可作答却被 `.compelet` 圆点与「最高成绩提交时间」判为已提交并自动跳过的问题
-- `[chore]` 仓库自引用与安装 / 更新地址统一到 `DreamYuande/UnipusAI-Helper`，安装地址改为 GitHub Release 最新附件
+- `[feat]` 设置页新增 **「思考强度」**：所选模型支持思考时可选档位并按厂商方言发送对应参数（DeepSeek、OpenAI、OpenRouter、DashScope、SiliconFlow 等），不支持思考的模型不发送任何思考参数
+- `[feat]` token 预算区分「最大答案 Token」与「思考预留」：按模型是否把思考计入 `max_tokens` 自动计算上限；接口拒绝上限时自动减半，拒绝思考参数时自动降级为非思考重试
+- `[fix]` 思考耗尽 token（`finish_reason=length`）时重试上限提升到 131072 并按需加倍，不再受旧的 32768 上限限制
+- `[feat]` 系统提示词与题目提示改为 **正确率优先**：审题 → 原文定位 → 逐项排除/代回验证 → 自检 → 按格式输出
 
 ---
 

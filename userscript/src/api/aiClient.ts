@@ -6,7 +6,7 @@
  *   推理耗尽重试、多模态降级、材料去重与历史上限。
  */
 
-import type { Question, UserConfig } from '../types/models';
+import type { Question, ReasoningEffort, UserConfig } from '../types/models';
 import { isPhraseMode, questionAnswerCount, questionTypeName } from '../types/models';
 import {
   blankCjkHints,
@@ -19,6 +19,14 @@ import { base64Encode } from '../core/crypto';
 import { gmGetValue, gmRequestPromise, gmSetValue } from '../core/gm';
 import { md5Hex } from '../core/py';
 import { isAiConfigured } from '../core/config';
+import {
+  buildReasoningFields,
+  MAX_OUTPUT_TOKENS,
+  planTokenBudget,
+  resolveReasoningEffort,
+  resolveReasoningProfile,
+  type ReasoningProfile,
+} from '../core/reasoning';
 
 // --------------------------------------------------------------------------- //
 // VocabularyStore
@@ -276,6 +284,16 @@ export class PromptBuilder {
         lines.push(...this.buildQuestion(question, name));
       }
     }
+
+    // 正确率优先：所有题型都先按流程审题、定位、验证、自检，再输出最终格式。
+    lines.push(
+      '【正确率优先 · 作答与核对流程】',
+      '1. 审题：逐题确认题型、题号、选项字母、词数或字数限制、是否多选，以及 NOT / EXCEPT 等否定词。',
+      '2. 定位：凡基于阅读、听力或视频材料的题目，都回到材料原文（听力/视频以转写内容为准）找出对应证据，不凭印象或常识作答。',
+      '3. 验证：选择题逐项对照原文排除矛盾选项（尤其注意主体、时态、程度、因果、范围是否被偷换）；填空题先定位原句再抄写缺失词并保持原文词形；排序与匹配题按原文顺序和对应关系确认。',
+      '4. 自检：检查是否漏题、是否满足题目的格式与词数要求；确认无误后只按规定的最终格式输出答案。',
+    );
+    lines.push('');
 
     if (questions.some((question) => OBJECTIVE_TYPES.has(questionTypeName(question)))) {
       lines.push(
@@ -928,14 +946,15 @@ export class PromptBuilder {
 // OpenAI 兼容客户端
 // --------------------------------------------------------------------------- //
 
-export const SYSTEM_PROMPT = `你是一个专业的英语教学助手，擅长分析英语题目。
-请根据题目要求给出准确答案，注意区分不同题型：
-- 词汇匹配题：根据英文选中文，或根据中文选英文
-- 选词填空：选择最合适的单词填入
-- 阅读理解：基于文章内容作答
-- 听力选择题：基于音频转写内容作答
-- 视频选择题：基于视频转写内容作答
-- 排序题：根据材料出现顺序返回选项字母序列`;
+export const SYSTEM_PROMPT = `你是一位严谨、细致的英语教学与考试作答专家。在所有任务中，把「答案正确率」放在第一位，而不是速度或篇幅。
+作答原则：
+- 先审清题目要求：题型、题号、选项字母、填空词数/字数限制、是否多选、是否有 NOT / EXCEPT 等否定词、是否要求原词或词形变化。
+- 凡是基于阅读、听力或视频材料的题目，必须回到材料原文（听力/视频以转写内容和画面为准）逐题定位证据，不凭常识或印象作答。
+- 选择题逐项与原文比对，排除与原文矛盾、超出原文或偷换概念的选项（注意偷换主体、时态、程度、因果、范围）；多选逐项确认，不凭数量凑答案。
+- 填空题先定位空格所在原句再抄写缺失词，保持原文词形；注意单复数、时态、大小写和词数限制。
+- 排序/匹配题严格依据原文或材料出现的顺序与对应关系。
+- 材料或题干不足以确定时，选择最符合原文和题目要求的答案，不编造材料中没有的信息。
+- 最终只按题目规定的格式输出答案；除非格式要求，不要输出解题过程或解释。`;
 
 export type ChatContentPart =
   | { type: 'text'; text: string }
@@ -1051,6 +1070,7 @@ export class OpenAICompatibleClient {
   /** 新版 OpenAI 模型的参数兼容记忆：同一客户端复用，配置变更会重建客户端。 */
   private _useMaxCompletionTokens = false;
   private _omitTemperature = false;
+  private readonly _reasoningProfile: ReasoningProfile;
 
   private readonly _transport: AiTransport;
   private readonly _log: (message: string) => void;
@@ -1066,6 +1086,12 @@ export class OpenAICompatibleClient {
     this._sleep = options.sleep ?? ((seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)));
     this._random = options.random ?? Math.random;
     this._stopRequested = options.stopRequested ?? (() => false);
+    this._reasoningProfile = resolveReasoningProfile(this.config.base_url, this.config.model);
+    if (this._reasoningProfile.supported && this._reasoningProfile.preferMaxCompletionTokens) {
+      this._useMaxCompletionTokens = true;
+      // OpenAI 官方推理模型不接受自定义 temperature，直接省略可避免每次都先失败一次。
+      this._omitTemperature = true;
+    }
   }
 
   startNewChapter(chapterId: string): void {
@@ -1167,6 +1193,32 @@ export class OpenAICompatibleClient {
     ].some((hint) => text.includes(hint));
   }
 
+  /** 接口不认识思考强度 / 思考预算参数（发给不支持该参数方言的模型时降级为非思考模式）。 */
+  private _rejectsReasoning(message: string): boolean {
+    const text = String(message ?? '').toLowerCase();
+    const mentionsParam = [
+      'reasoning_effort',
+      'thinking_budget',
+      'enable_thinking',
+      'reasoning',
+      'thinking',
+    ].some((word) => text.includes(word));
+    if (!mentionsParam) return false;
+    return [
+      'unsupported',
+      'not supported',
+      'does not support',
+      'unknown',
+      'unrecognized',
+      'invalid',
+      'extra_forbidden',
+      'unexpected',
+      'not allowed',
+      'must be',
+      'only',
+    ].some((hint) => text.includes(hint));
+  }
+
   /** 预算数值超限（字段名本身被支持），可减半后重试。 */
   private _isBudgetRejection(message: string): boolean {
     const text = message.toLowerCase();
@@ -1247,11 +1299,16 @@ export class OpenAICompatibleClient {
   }
 
   /** 按实例记忆的字段策略构造 chat 请求参数。 */
-  private _chatBody(messages: ChatMessage[], maxTokens: number): Record<string, unknown> {
+  private _chatBody(
+    messages: ChatMessage[],
+    maxTokens: number,
+    reasoningFields: Record<string, unknown> = {},
+  ): Record<string, unknown> {
     const body: Record<string, unknown> = { model: this.config.model, messages };
     if (this._useMaxCompletionTokens) body.max_completion_tokens = maxTokens;
     else body.max_tokens = maxTokens;
     if (!this._omitTemperature) body.temperature = this.config.temperature;
+    Object.assign(body, reasoningFields);
     return body;
   }
 
@@ -1308,17 +1365,24 @@ export class OpenAICompatibleClient {
     const retryCount = Math.max(1, Math.trunc(options.retryCount ?? 3));
     const timeout = options.timeout ?? 120;
     const stopRequested = options.stopRequested ?? this._stopRequested;
-    let maxTokens = Math.max(Number(this.config.max_tokens ?? 0) || 0, 32768);
+    const reasoningProfile = this._reasoningProfile;
+    const reasoningEffort = resolveReasoningEffort(
+      reasoningProfile,
+      this.config.reasoning_effort as ReasoningEffort | undefined,
+    );
+    const budget = planTokenBudget(this.config.max_tokens, reasoningProfile, reasoningEffort);
+    let maxTokens = budget.totalTokens;
     let requestTokens = maxTokens;
+    let reasoningEnabled = budget.reasoningEnabled;
     // 字段级参数降级在单次 ask 内每类最多触发一次，避免死循环
-    const downgraded = { maxTokensField: false, temperature: false };
+    const downgraded = { maxTokensField: false, temperature: false, reasoning: false };
 
     for (let attempt = 0; attempt < retryCount; attempt += 1) {
       if (stopRequested()) return null;
       try {
         const askPrompt =
           attempt > 0
-            ? `${prompt}\n\n【重要】请直接给出最终答案，不要输出推理过程，不要解释。`
+            ? `${prompt}\n\n【重试要求】请把正确率放在第一位：重新逐题核对材料原文与题目要求，逐项排除错误选项，再严格按上面的格式给出最终答案；不要输出与作答无关的内容。`
             : prompt;
         const userMessage: ChatMessage = screenshot
           ? {
@@ -1368,10 +1432,28 @@ export class OpenAICompatibleClient {
         let response: Record<string, unknown>;
         for (;;) {
           try {
-            response = await this._post(this._chatBody(messages, requestTokens), timeout);
+            const effectiveReasoningTokens = reasoningProfile.combinedBudget
+              ? Math.max(2048, Math.min(budget.reasoningTokens, requestTokens - 8192))
+              : budget.reasoningTokens;
+            const reasoningFields =
+              reasoningEnabled && reasoningEffort
+                ? buildReasoningFields(reasoningProfile, reasoningEffort, effectiveReasoningTokens)
+                : {};
+            response = await this._post(
+              this._chatBody(messages, requestTokens, reasoningFields),
+              timeout,
+            );
             break;
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            if (!downgraded.reasoning && reasoningEnabled && this._rejectsReasoning(message)) {
+              downgraded.reasoning = true;
+              reasoningEnabled = false;
+              requestTokens = budget.answerTokens;
+              maxTokens = budget.answerTokens;
+              this._log('    接口不支持当前思考参数，省略后按非思考模式重试');
+              continue;
+            }
             if (!downgraded.maxTokensField && this._rejectsMaxTokensField(message)) {
               downgraded.maxTokensField = true;
               this._useMaxCompletionTokens = true;
@@ -1410,7 +1492,12 @@ export class OpenAICompatibleClient {
               this._log('推理耗尽 token，已达到最大重试次数');
               return null;
             }
-            if (maxTokens < 32768) maxTokens = Math.min(maxTokens * 2, 32768);
+            if (maxTokens < MAX_OUTPUT_TOKENS) {
+              maxTokens = Math.min(
+                Math.max(maxTokens * 2, budget.answerTokens),
+                MAX_OUTPUT_TOKENS,
+              );
+            }
             this._log(
               `推理耗尽 token（finish_reason=length），使用 max_tokens=${maxTokens} 和简化问法重试`,
             );

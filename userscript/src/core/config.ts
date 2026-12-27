@@ -3,7 +3,7 @@
  * 存取走 `gm.ts` 抽象层，Vitest 下自动使用内存存储。
  */
 
-import type { SttEngine, TtsEngine, UserConfig } from '../types/models';
+import type { ReasoningEffort, SttEngine, TtsEngine, UserConfig } from '../types/models';
 import { parseTargetAccuracy } from './accuracyControl';
 import { gmGetValue, gmSetValue } from './gm';
 import { truthy } from './py';
@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG: UserConfig = {
   model: '',
   max_tokens: 32768,
   temperature: 0.3,
+  reasoning_effort: 'high',
   record_score_threshold: 70,
   score_threshold: 80,
   target_accuracy: '100',
@@ -55,6 +56,7 @@ export const DEFAULT_CONFIG: UserConfig = {
 
 const STT_ENGINES: readonly SttEngine[] = ['openai', 'tencent', 'deepseek', 'cloudflare'];
 const TTS_ENGINES: readonly TtsEngine[] = ['openai', 'custom', 'off'];
+const REASONING_EFFORTS: readonly ReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 function asRecord(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -117,6 +119,12 @@ export function validateConfig(raw: unknown): UserConfig {
     model: asString(data.model, DEFAULT_CONFIG.model),
     max_tokens: maxTokens,
     temperature: Math.min(2, Math.max(0, asNumber(data.temperature, DEFAULT_CONFIG.temperature))),
+    reasoning_effort: (() => {
+      const raw = asString(data.reasoning_effort, DEFAULT_CONFIG.reasoning_effort).trim().toLowerCase();
+      return (REASONING_EFFORTS as readonly string[]).includes(raw)
+        ? (raw as ReasoningEffort)
+        : DEFAULT_CONFIG.reasoning_effort;
+    })(),
     record_score_threshold: asScore(
       data.record_score_threshold,
       DEFAULT_CONFIG.record_score_threshold,

@@ -233,6 +233,8 @@ export interface GradingRecord {
 export type SkipRecordMode = 'off' | 'follow_aloud' | 'all';
 export type SttEngine = 'openai' | 'tencent' | 'deepseek' | 'cloudflare';
 export type TtsEngine = 'openai' | 'custom' | 'off';
+/** 思考强度；仅在所选模型支持思考时发送给接口，否则不发送任何思考参数。 */
+export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface UserConfig {
   api_key: string;
@@ -240,6 +242,7 @@ export interface UserConfig {
   model: string;
   max_tokens: number;
   temperature: number;
+  reasoning_effort: ReasoningEffort;
   record_score_threshold: number;
   score_threshold: number;
   target_accuracy: number | string;
