@@ -10,6 +10,17 @@
 
 ---
 
+## Userscript v1.0.0-rc.2（2026-12-27）
+
+本版本在 v1.0.0-rc.1 基础上新增 Cloudflare Workers AI 语音转写，并修复重做已完成任务时被自动跳过的问题。
+
+- `[feat]` 新增 **Cloudflare Workers AI ASR** 引擎（默认 `@cf/openai/whisper-large-v3-turbo`），支持 WAV 分片转写、失败重试与额度耗尽识别；API Token 填在 STT Key，需 Workers AI 权限，查询额度还需 Account Analytics: Read
+- `[feat]` 设置页新增 Cloudflare 每日免费额度面板：显示已用 / 剩余 Neurons、下次重置时间（UTC 00:00），额度耗尽时高亮提示「当日额度已耗尽」，查询失败不影响语音识别
+- `[fix]` 修复 U 校园 `course-v2` 重做已完成任务时，页面仍有可编辑选项却被 `.compelet` 圆点与「最高成绩提交时间」判为已提交并自动跳过的问题
+- `[chore]` 仓库自引用与安装 / 更新地址统一到 `DreamYuande/UnipusAI-Helper`，安装地址改为 GitHub Release 最新附件
+
+---
+
 ## Userscript v1.0.0-rc.1（2026-12-15）
 
 很高兴向大家宣布，**UnipusAI-Helper userscript版今天正式发布 `v1.0.0-rc.1`**！经过十余个早期版本的持续迭代与社区反馈，userscript版已正式成为项目唯一主线，原 Python 桌面版同步转入维护模式。欢迎升级体验并反馈细节问题，一起把 `v1.0.0` 正式版打磨完善。

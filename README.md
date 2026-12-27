@@ -9,10 +9,10 @@
 </p>
 
 > [!NOTE]
-> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24），以及 **Cloudflare Workers AI** 语音转写与每日免费额度显示（修改日期：2026-12-27）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
+> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 语音转写与每日免费额度显示，并修复已完成任务重做时被误跳过的问题（修改日期：2026-12-27）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.1-007AFF"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.2-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <a href="https://github.com/DreamYuande/UnipusAI-Helper/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/DreamYuande/UnipusAI-Helper?label=Stars&color=yellow"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js"><b>一键安装脚本</b></a> ·
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><b>一键安装脚本</b></a> ·
   <a href="https://ysjohnson.github.io/UnipusAI-Helper/"><b>在线交互体验</b></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#使用指南">使用指南</a> ·
@@ -67,12 +67,12 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 点击下方链接，在弹出的脚本管理器页面确认安装（后续会自动检查更新，也可随时点击覆盖升级）：
 
-- **[安装 `unipus-ai-helper.user.js`（raw 最新构建）](https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js)**
+- **[安装 `unipus-ai-helper.user.js`（Release 最新版）](https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js)**
 
 <details>
 <summary>手动安装或从源码构建</summary>
 
-- **手动拖入**：打开 [raw 安装地址](https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js) 按脚本管理器提示确认安装；也可右键另存 `unipus-ai-helper.user.js` 后拖进浏览器。
+- **手动拖入**：打开 [Release 安装地址](https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js) 按脚本管理器提示确认安装；也可右键另存 `unipus-ai-helper.user.js` 后拖进浏览器。
 - **源码构建（Node.js 18+）**：
   ```bash
   cd userscript && npm install && npm run build
@@ -198,15 +198,15 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ---
 
-## 最新更新 · v1.0.0-rc.1
+## 最新更新 · v1.0.0-rc.2
 
-很高兴向大家宣布，**UnipusAI-Helper userscript版今天正式发布 `v1.0.0-rc.1`**！经过十余个早期版本的持续迭代与社区反馈，userscript版已正式成为项目唯一主线，原 Python 桌面版同步转入维护模式。欢迎升级体验并反馈细节问题，一起把 `v1.0.0` 正式版打磨完善。
+本次更新新增 Cloudflare Workers AI 语音转写与每日额度显示，并修复已完成任务重做时被自动跳过的问题。
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)
-- `[feat]` 适配 `course-v2` 限时自主口语题，支持识别录音时限与自动启停录音
-- `[fix]` 修复开放口语题复读题干并反复重录的问题，按指令区分跟读与自主回答并复核低分录音（[#180](https://github.com/YSJohnson/UnipusAI-Helper/issues/180)）
-- `[fix]` 适配角色扮演题的录音图标点击与整页自动提交
-- `[fix]` 识别平台提交限流回执（`600001` / `600002`），触发时停止批量任务并保留剩余勾选（[#181](https://github.com/YSJohnson/UnipusAI-Helper/issues/181)）
+- `[feat]` 新增 **Cloudflare Workers AI ASR** 引擎（默认 `@cf/openai/whisper-large-v3-turbo`），支持 WAV 分片转写、失败重试与额度耗尽识别
+- `[feat]` 设置页新增 Cloudflare 每日免费额度面板：显示已用 / 剩余 Neurons 与下次重置时间（UTC 00:00），额度耗尽时高亮提示「当日额度已耗尽」
+- `[fix]` 修复 U 校园 `course-v2` 重做已完成任务时，页面选项仍可作答却被 `.compelet` 圆点与「最高成绩提交时间」判为已提交并自动跳过的问题
+- `[chore]` 仓库自引用与安装 / 更新地址统一到 `DreamYuande/UnipusAI-Helper`，安装地址改为 GitHub Release 最新附件
 
 ---
 

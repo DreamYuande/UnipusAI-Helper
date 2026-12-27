@@ -397,9 +397,9 @@ export function shouldRunPageReady(kind: PageKind): boolean {
 
 function defaultVersion(): string {
   try {
-    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0-rc.1';
+    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0-rc.2';
   } catch {
-    return '1.0.0-rc.1';
+    return '1.0.0-rc.2';
   }
 }
 

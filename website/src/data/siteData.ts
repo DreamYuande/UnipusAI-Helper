@@ -5,13 +5,13 @@
 
 export const site = {
   name: 'UnipusAI-Helper',
-  version: 'v1.0.0-rc.1',
-  versionLabel: 'v1.0.0-rc.1',
+  version: 'v1.0.0-rc.2',
+  versionLabel: 'v1.0.0-rc.2',
   desktopVersion: 'v3.9.23',
   license: 'AGPLv3',
   repoUrl: 'https://github.com/DreamYuande/UnipusAI-Helper',
   installUrl:
-    'https://raw.githubusercontent.com/DreamYuande/UnipusAI-Helper/userscript-dist/unipus-ai-helper.user.js',
+    'https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js',
   releasesUrl: 'https://github.com/DreamYuande/UnipusAI-Helper/releases',
   issuesUrl: 'https://github.com/DreamYuande/UnipusAI-Helper/issues',
   changelogUrl:
@@ -36,7 +36,7 @@ export const navItems = [
 ] as const;
 
 export const heroCopy = {
-  status: 'Userscript v1.0.0-rc.1',
+  status: 'Userscript v1.0.0-rc.2',
   titleLineOne: 'UnipusAI-Helper',
   titleLineTwoBefore: 'U 校园全自动',
   titleGradient: '学习助手',
@@ -54,8 +54,8 @@ export interface ReadmeBadge {
 
 export const readmeBadges: readonly ReadmeBadge[] = [
   {
-    alt: 'Userscript v1.0.0-rc.1',
-    src: 'https://img.shields.io/badge/userscript-v1.0.0--rc.1-007AFF',
+    alt: 'Userscript v1.0.0-rc.2',
+    src: 'https://img.shields.io/badge/userscript-v1.0.0--rc.2-007AFF',
     href: site.releasesUrl,
   },
   {
