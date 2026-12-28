@@ -2393,13 +2393,13 @@ describe('WorkbenchUI', () => {
     ui.destroy();
   });
 
-  it('registers the six GM menu commands', async () => {
+  it('registers the seven GM menu commands', async () => {
     const adapter = new FakeGmAdapter();
     setGmAdapterForTest(adapter);
     const runner = new FakeRunner(makeSnapshot());
     const ui = new WorkbenchUI({ runner, win: ctx.win, doc: ctx.doc });
     ui.registerMenuCommands();
-    expect(adapter.menus.size).toBe(6);
+    expect(adapter.menus.size).toBe(7);
     expect([...adapter.menus.keys()]).toEqual([
       '显示 / 隐藏 U校园 AI 工作台',
       '折叠 / 展开 U校园 AI 工作台',
@@ -2407,6 +2407,7 @@ describe('WorkbenchUI', () => {
       '快速处理当前页',
       '清除官方答案缓存',
       '导出当前页面结构快照',
+      '检查更新',
     ]);
 
     // 快速处理当前页 → runner.quickSolve()
@@ -2434,6 +2435,112 @@ describe('WorkbenchUI', () => {
     await flushMicrotasks();
     expect(downloads).toHaveLength(1);
     expect(downloads[0].filename).toMatch(/^unipus-page-structure-\d{8}-\d{6}\.json$/);
+    ui.destroy();
+  });
+
+  it('checks for updates from the header button, caches the result and opens the release download', async () => {
+    const requests: GmRequestDetails[] = [];
+    const release = {
+      tag_name: 'userscript-v1.0.0',
+      html_url: 'https://github.com/DreamYuande/UnipusAI-Helper/releases/tag/userscript-v1.0.0',
+      assets: [
+        {
+          name: 'unipus-ai-helper.user.js',
+          browser_download_url:
+            'https://github.com/DreamYuande/UnipusAI-Helper/releases/download/userscript-v1.0.0/unipus-ai-helper.user.js',
+        },
+      ],
+    };
+    class UpdateAdapter extends FakeGmAdapter {
+      override request(details: GmRequestDetails): GmRequestHandle {
+        requests.push(details);
+        queueMicrotask(() => {
+          details.onload?.({
+            status: 200,
+            statusText: 'OK',
+            readyState: 4,
+            responseText: JSON.stringify(release),
+          });
+        });
+        return { abort: () => undefined };
+      }
+    }
+    const adapter = new UpdateAdapter();
+    setGmAdapterForTest(adapter);
+    const opened: string[] = [];
+    const openStub = vi.fn((url: string) => {
+      opened.push(url);
+      return null;
+    });
+    Object.defineProperty(ctx.win, 'open', { configurable: true, value: openStub });
+
+    const runner = new FakeRunner(makeSnapshot({ version: '1.0.0-rc.6' }));
+    const ui = new WorkbenchUI({ runner, win: ctx.win, doc: ctx.doc });
+    const shadow = ctx.doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    const headerBtn = shadow.querySelector<HTMLButtonElement>('[data-role="update-check-btn"]')!;
+    const status = shadow.querySelector<HTMLElement>('[data-role="update-status"]')!;
+    const settingsBtn = shadow.querySelector<HTMLButtonElement>('[data-role="settings-update-btn"]')!;
+    expect(headerBtn.textContent).toContain('检查更新');
+    expect(status.textContent).toContain('尚未检查更新');
+
+    headerBtn.click();
+    expect(headerBtn.disabled).toBe(true);
+    expect(headerBtn.textContent).toContain('检查中');
+    await flushMicrotasks();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('https://api.github.com/repos/DreamYuande/UnipusAI-Helper/releases/latest');
+    expect(headerBtn.disabled).toBe(false);
+    expect(headerBtn.textContent).toContain('发现新版');
+    expect(headerBtn.classList.contains('has-update')).toBe(true);
+    expect(status.textContent).toContain('发现新版本 v1.0.0');
+    expect(settingsBtn.textContent).toBe('下载新版 v1.0.0');
+    const cached = adapter.store.get('unipus.update.v1') as { latestVersion: string };
+    expect(cached.latestVersion).toBe('1.0.0');
+
+    // 已知有新版本时再次点击：直接打开 Release 的 .user.js 附件
+    headerBtn.click();
+    expect(opened).toEqual([release.assets[0].browser_download_url]);
+    expect(requests).toHaveLength(1);
+    ui.destroy();
+
+    // 升级到正式版后，同一份缓存应立即显示「已是最新」，无需重新请求
+    const latestRunner = new FakeRunner(makeSnapshot({ version: '1.0.0' }));
+    const latestUi = new WorkbenchUI({ runner: latestRunner, win: ctx.win, doc: ctx.doc });
+    const latestShadow = ctx.doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    expect(latestShadow.querySelector('[data-role="update-check-btn"]')!.textContent).toContain('已是最新');
+    expect(latestShadow.querySelector('[data-role="update-status"]')!.textContent).toContain('已是最新版本');
+    expect(requests).toHaveLength(1);
+    latestUi.destroy();
+  });
+
+  it('shows a rate-limit error when a manual update check fails', async () => {
+    class FailingUpdateAdapter extends FakeGmAdapter {
+      override request(details: GmRequestDetails): GmRequestHandle {
+        queueMicrotask(() => {
+          details.onload?.({
+            status: 403,
+            statusText: 'Forbidden',
+            readyState: 4,
+            responseText: 'rate limit exceeded',
+          });
+        });
+        return { abort: () => undefined };
+      }
+    }
+    setGmAdapterForTest(new FailingUpdateAdapter());
+    const runner = new FakeRunner(makeSnapshot({ version: '1.0.0-rc.6' }));
+    const ui = new WorkbenchUI({ runner, win: ctx.win, doc: ctx.doc });
+    const shadow = ctx.doc.getElementById(PANEL_HOST_ID)!.shadowRoot!;
+    const headerBtn = shadow.querySelector<HTMLButtonElement>('[data-role="update-check-btn"]')!;
+    const status = shadow.querySelector<HTMLElement>('[data-role="update-status"]')!;
+    headerBtn.click();
+    await flushMicrotasks();
+    expect(headerBtn.textContent).toContain('检查更新');
+    expect(headerBtn.disabled).toBe(false);
+    expect(status.textContent).toContain('检查更新失败');
+    expect(status.textContent).toContain('限流');
+    expect(shadow.querySelector('[data-role="toast"]')!.textContent).toContain('限流');
     ui.destroy();
   });
 

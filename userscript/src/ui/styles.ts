@@ -270,6 +270,58 @@ export const WORKBENCH_STYLES = String.raw`
   display: none;
 }
 
+/* 更新检查胶囊：与 GitHub 徽标同尺寸，状态色区分「已是最新 / 发现新版」 */
+.uph-update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(118, 118, 128, 0.10);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.uph-update-btn:hover,
+.uph-update-btn:focus-visible {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--accent);
+  outline: none;
+}
+
+.uph-update-btn svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.uph-update-btn.is-checking {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.uph-update-btn.has-update {
+  background: rgba(0, 122, 255, 0.14);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.uph-update-btn.is-latest {
+  color: var(--success);
+}
+
+.uph-panel.is-collapsed .uph-update-btn {
+  display: none;
+}
+
 .uph-status-text {
   min-width: 0;
   overflow: hidden;
@@ -2185,6 +2237,37 @@ export const WORKBENCH_STYLES = String.raw`
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px 12px;
+}
+
+.uph-update-version {
+  flex: 0 0 auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.uph-update-status {
+  min-width: 0;
+  text-align: right;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.uph-update-status.is-update {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.uph-update-status.is-latest {
+  color: var(--success);
+}
+
+.uph-update-status.is-error {
+  color: var(--danger);
+}
+
+.uph-update-link {
+  text-decoration: none;
 }
 
 .uph-group-body > .uph-group-actions:first-child {

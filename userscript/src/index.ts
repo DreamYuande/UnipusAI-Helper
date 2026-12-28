@@ -41,9 +41,9 @@ declare global {
 
 const VERSION = (() => {
   try {
-    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0-rc.6';
+    return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
   } catch {
-    return '1.0.0-rc.6';
+    return '1.0.0';
   }
 })();
 
@@ -117,7 +117,7 @@ function init(): void {
   }
 
   const runner = new AppRunner({ win, doc, config, version: VERSION });
-  const ui = new WorkbenchUI({ runner, win, doc });
+  const ui = new WorkbenchUI({ runner, win, doc, autoCheckUpdates: true });
   ui.registerMenuCommands();
   // SPA 路由感知：ucloud.unipus.cn 是 React 应用，跨页不整页刷新
   const routeWatcher = installRouteWatcher(win as Window & typeof globalThis, runner);

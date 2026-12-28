@@ -58,6 +58,7 @@ const EXPECTED_MENUS = [
   '快速处理当前页',
   '清除官方答案缓存',
   '导出当前页面结构快照',
+  '检查更新',
 ];
 
 interface GmCapture {
@@ -377,7 +378,7 @@ describe('dist/unipus-ai-helper.user.js · 顶层窗口', () => {
       expect(host).toBeTruthy();
       expect(host.shadowRoot).toBeTruthy();
 
-      // 6 个 GM 菜单命令
+      // 7 个 GM 菜单命令
       expect(capture.menus.size).toBe(EXPECTED_MENUS.length);
       expect([...capture.menus.keys()]).toEqual(EXPECTED_MENUS);
 

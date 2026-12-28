@@ -9,10 +9,10 @@
 </p>
 
 > [!NOTE]
-> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，目前仅维护 **油猴 / 脚本猫版（Userscript）**，已移除 Python 桌面版代码与文档。在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 整段语音转写与每日免费额度显示、已完成任务重做时被误跳过的修复、按模型能力选择的**思考强度**与思考 token 预算、正确率优先的提示词，以及 **DeepSeek 官方 AI 与官方 ASR 复用同一个 API Key**（修改日期：2026-12-28）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源，并感谢上游原作者 YSJohnson 与上游贡献者。
+> 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，目前仅维护 **油猴 / 脚本猫版（Userscript）**，已移除 Python 桌面版代码与文档。在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 整段语音转写与每日免费额度显示、已完成任务重做时被误跳过的修复、按模型能力选择的**思考强度**与思考 token 预算、正确率优先的提示词、**DeepSeek 官方 AI 与官方 ASR 复用同一个 API Key**，以及**脚本内检查更新**（标题栏/设置页按钮、扩展菜单命令与每日静默检查，修改日期：2026-12-28）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源，并感谢上游原作者 YSJohnson 与上游贡献者。
 
 <p align="center">
-  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.6-007AFF"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <a href="https://github.com/DreamYuande/UnipusAI-Helper/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/DreamYuande/UnipusAI-Helper?label=Stars&color=yellow"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
@@ -60,7 +60,7 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ### 2. 安装脚本
 
-点击下方链接，在弹出的脚本管理器页面确认安装（后续会自动检查更新，也可随时点击覆盖升级）：
+点击下方链接，在弹出的脚本管理器页面确认安装（脚本管理器会按 `@updateURL` 自动拉取新版；工作台标题栏也有「检查更新」按钮，每天会静默检查一次，也可随时点击覆盖升级）：
 
 - **[安装 `unipus-ai-helper.user.js`（Release 最新版）](https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js)**
 
@@ -144,7 +144,7 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 #### 脚本管理器扩展菜单
 
-点击浏览器工具栏中的篡改猴 / 脚本猫图标，可直接使用 6 条快捷命令：**显示 / 隐藏工作台**、**折叠 / 展开工作台**、**重置工作台位置**、**快速处理当前页**、**清除官方答案缓存**、**导出当前页面结构快照**。
+点击浏览器工具栏中的篡改猴 / 脚本猫图标，可直接使用 7 条快捷命令：**显示 / 隐藏工作台**、**折叠 / 展开工作台**、**重置工作台位置**、**快速处理当前页**、**清除官方答案缓存**、**导出当前页面结构快照**、**检查更新**。
 
 </details>
 
@@ -181,14 +181,15 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ---
 
-## 最新更新 · v1.0.0-rc.6
+## 最新更新 · v1.0.0
 
-本版集中整理仓库并改进 DeepSeek 官方接口体验：仓库仅保留油猴脚本版，DeepSeek 官方 AI 与官方 ASR 可复用同一 Key。
+首个正式版（继 v1.0.0-rc.6 之后）。本版新增脚本内检查更新，并汇总 1.0 系列正式版能力。
 
-- `[feat]` **DeepSeek 官方 Key 复用**：大模型接口与 STT 均使用 DeepSeek 官方接口（`https://api.deepseek.com`）时，STT Key 留空即可复用上方 API Key；填写独立 STT Key 时仍优先使用独立 Key，第三方代理不会复用官方 Key
+- `[feat]` **脚本内检查更新**：工作台标题栏与「设置 → 版本与更新」新增「检查更新」入口；查询 GitHub 最新 Release，发现新版可一键打开 `.user.js` 下载；启动后自动静默检查（每 24 小时最多一次，结果本地缓存），失败不影响正常使用；扩展菜单新增「检查更新」命令。脚本管理器原生自动更新保持不变
+- `[feat]` **学习时长模式「挂满后提交」**：每段停留时长挂满后自动作答并提交，再推进到下一题
+- `[feat]` **1.0 系列能力汇总**：Cloudflare Workers AI ASR（整段上传 + 每日额度）、DeepSeek ASR（110 秒分片）、DeepSeek 官方 AI 与官方 ASR 复用同一个 API Key、按模型能力选择思考强度与思考 token 预算、正确率优先提示词、已完成任务重做不再误跳过、听力题 Portal 音频正常转写
 - `[change]` **仅维护油猴脚本版**：移除 Python 桌面版代码、测试、CI、旧截图与安装说明，项目网站同步去掉桌面版对比页
 - `[docs]` 仓库说明与文档统一使用「U校园」，补齐上游原作者 YSJohnson 与上游贡献者的致谢
-- 上一版（v1.0.0-rc.5）已包含：Cloudflare ASR 整段上传、DeepSeek ASR 保持分片、STT 推荐 DeepSeek ASR
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)
 

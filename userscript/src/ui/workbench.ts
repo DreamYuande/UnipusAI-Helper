@@ -20,6 +20,16 @@ import {
   resolveReasoningProfile,
 } from '../core/reasoning';
 import { gmGetValue, gmRegisterMenuCommand, gmSetValue } from '../core/gm';
+import {
+  evaluateUpdate,
+  fetchLatestRelease,
+  loadUpdateCache,
+  saveUpdateCache,
+  shouldCheckForUpdates,
+  UPDATE_CHECK_INTERVAL_MS,
+  UPDATE_RELEASES_PAGE_URL,
+  type UpdateCheckResult,
+} from '../core/updateChecker';
 import { parseTargetAccuracy } from '../core/accuracyControl';
 import { validateAnswerApiHost } from '../api/answerApi';
 import type { ApiTestResult, FetchModelsResult } from '../api/aiClient';
@@ -140,6 +150,8 @@ export interface WorkbenchUIOptions {
   win?: Window | null;
   doc?: Document | null;
   storageKey?: string;
+  /** 启动后是否静默检查更新（生产入口传 true；测试默认关闭）。 */
+  autoCheckUpdates?: boolean;
 }
 
 export const PANEL_STORAGE_KEY = 'unipus.panel.v1';
@@ -149,6 +161,8 @@ export const REPO_URL = 'https://github.com/DreamYuande/UnipusAI-Helper';
 
 const CLOUDFLARE_QUOTA_REFRESH_MS = 60_000;
 const CLOUDFLARE_QUOTA_ERROR_REFRESH_MS = 300_000;
+/** 启动后延迟一点再静默检查，避免和首屏渲染 / 页面扫描抢请求。 */
+const AUTO_UPDATE_CHECK_DELAY_MS = 2_000;
 
 function formatQuotaNeurons(value: number): string {
   if (!Number.isFinite(value)) return '—';
@@ -416,6 +430,16 @@ export class WorkbenchUI {
   private _tasksBusy = false;
   private _toastTimer: ReturnType<typeof setTimeout> | null = null;
   private _dragCleanup: (() => void) | null = null;
+  /** 更新检查状态（手动 / 静默共用）。 */
+  private _updateBtn: HTMLButtonElement | null = null;
+  private _updateBtnLabel: HTMLElement | null = null;
+  private _settingsVersionValue: HTMLElement | null = null;
+  private _settingsUpdateStatus: HTMLElement | null = null;
+  private _settingsUpdateBtn: HTMLButtonElement | null = null;
+  private _updateTimer: ReturnType<typeof setTimeout> | null = null;
+  private _updateChecking = false;
+  private _updateResult: UpdateCheckResult | null = null;
+  private _updateError = '';
 
   /** 上一帧是否处于任务执行态（`run` / `quick`），用于自动切换 Tab。 */
   private _wasExecutingTask = false;
@@ -530,6 +554,8 @@ export class WorkbenchUI {
     this._setTab(this._layout.activeTab, false);
     this._unsubscribe = this._runner.subscribe((snapshot) => this._render(snapshot));
     if (!this._snapshot) this._render(this._runner.snapshot());
+    this._hydrateUpdateState();
+    if (options.autoCheckUpdates) this._scheduleAutoUpdateCheck();
     win.addEventListener('resize', this._onResize);
     this._clampPosition();
   }
@@ -581,7 +607,7 @@ export class WorkbenchUI {
     this._saveLayout();
   }
 
-  /** 注册油猴 / 脚本猫菜单命令（幂等；共 6 项高价值入口）。 */
+  /** 注册油猴 / 脚本猫菜单命令（幂等；共 7 项高价值入口）。 */
   registerMenuCommands(): void {
     if (this._menuRegistered) return;
     this._menuRegistered = true;
@@ -603,6 +629,9 @@ export class WorkbenchUI {
     });
     gmRegisterMenuCommand('导出当前页面结构快照', () => {
       void this._exportStructure();
+    });
+    gmRegisterMenuCommand('检查更新', () => {
+      void this.checkForUpdates();
     });
   }
 
@@ -671,6 +700,11 @@ export class WorkbenchUI {
   destroy(): void {
     this._quotaSeq += 1;
     this._quotaLoading = false;
+    if (this._updateTimer !== null) {
+      clearTimeout(this._updateTimer);
+      this._updateTimer = null;
+    }
+    this._updateChecking = false;
     if (this._dragCleanup) {
       this._dragCleanup();
       this._dragCleanup = null;
@@ -766,6 +800,7 @@ export class WorkbenchUI {
     this._versionBadge.hidden = true;
     brand.appendChild(this._versionBadge);
     brand.appendChild(this._repoLink());
+    brand.appendChild(this._buildUpdateButton());
 
     this._statusDot = this._el('span', 'uph-status-dot');
     this._statusDot.hidden = true;
@@ -811,6 +846,30 @@ export class WorkbenchUI {
     link.appendChild(this._githubIcon());
     link.appendChild(this._el('span', 'uph-github-text', 'Github仓库'));
     return link;
+  }
+
+  /** 标题栏的更新检查胶囊：点击检查，发现新版后再次点击打开下载地址。 */
+  private _buildUpdateButton(): HTMLButtonElement {
+    const btn = this._el('button', 'uph-update-btn');
+    btn.type = 'button';
+    btn.dataset.action = 'check-update';
+    btn.dataset.role = 'update-check-btn';
+    btn.title = '检查 GitHub Release 更新';
+    btn.setAttribute('aria-label', '检查更新');
+    btn.appendChild(
+      this._icon(
+        [
+          ['path', { d: 'M20 12a8 8 0 1 1-2.34-5.66' }],
+          ['path', { d: 'M20 4v5h-5' }],
+        ],
+        'uph-update-icon',
+        12,
+      ),
+    );
+    this._updateBtnLabel = this._el('span', 'uph-update-text', '检查更新');
+    btn.appendChild(this._updateBtnLabel);
+    this._updateBtn = btn;
+    return btn;
   }
 
   private _githubIcon(): SVGSVGElement {
@@ -1521,6 +1580,10 @@ export class WorkbenchUI {
     );
     scroll.appendChild(advanced);
 
+    // 版本与更新（独立白卡，展示当前版本和最近一次检查结果）
+    scroll.appendChild(this._sectionCap('版本与更新'));
+    scroll.appendChild(this._buildUpdateGroup());
+
     panel.appendChild(scroll);
 
     // 粘性底部操作栏（在滚动的 `.uph-settings` 之外）
@@ -2089,6 +2152,40 @@ export class WorkbenchUI {
     return folded.details;
   }
 
+  private _buildUpdateGroup(): HTMLElement {
+    const group = this._group('update');
+
+    const versionRow = this._el('div', 'uph-field');
+    versionRow.appendChild(this._el('span', 'uph-field-label', '当前版本'));
+    this._settingsVersionValue = this._el('span', 'uph-update-version', '');
+    this._settingsVersionValue.dataset.role = 'current-version';
+    versionRow.appendChild(this._settingsVersionValue);
+    group.appendChild(versionRow);
+
+    const statusRow = this._el('div', 'uph-field');
+    statusRow.appendChild(this._el('span', 'uph-field-label', '更新状态'));
+    this._settingsUpdateStatus = this._el('span', 'uph-update-status', '尚未检查');
+    this._settingsUpdateStatus.dataset.role = 'update-status';
+    statusRow.appendChild(this._settingsUpdateStatus);
+    group.appendChild(statusRow);
+
+    const actions = this._el('div', 'uph-group-actions');
+    this._settingsUpdateBtn = this._button(
+      '检查更新',
+      'check-update',
+      'uph-btn is-small is-primary',
+    );
+    this._settingsUpdateBtn.dataset.role = 'settings-update-btn';
+    const releasesLink = this._el('a', 'uph-btn is-small uph-update-link', '查看发布页');
+    releasesLink.href = UPDATE_RELEASES_PAGE_URL;
+    releasesLink.target = '_blank';
+    releasesLink.rel = 'noopener noreferrer';
+    releasesLink.dataset.role = 'update-release-link';
+    actions.append(this._settingsUpdateBtn, releasesLink);
+    group.appendChild(actions);
+    return group;
+  }
+
   // ----------------------------------------------------------------------- //
   // 渲染
   // ----------------------------------------------------------------------- //
@@ -2326,6 +2423,146 @@ export class WorkbenchUI {
       this._brandTitle.title = version
         ? `UnipusAI-Helper v${version}`
         : 'UnipusAI-Helper';
+    }
+  }
+
+  // ----------------------------------------------------------------------- //
+  // 更新检查（脚本内按钮 + 每日静默检查；管理器原生更新仍由 @updateURL 负责）
+  // ----------------------------------------------------------------------- //
+
+  private _currentVersion(): string {
+    try {
+      return String(this._runner.snapshot().version ?? '').trim().replace(/^v/i, '');
+    } catch {
+      return '';
+    }
+  }
+
+  /** 用上次缓存立即回显检查结果，不必等到下一次网络请求。 */
+  private _hydrateUpdateState(): void {
+    const cache = loadUpdateCache();
+    if (cache) {
+      this._updateResult = evaluateUpdate(this._currentVersion(), cache);
+    }
+    this._renderUpdateState();
+  }
+
+  private _scheduleAutoUpdateCheck(): void {
+    const cache = loadUpdateCache();
+    if (cache && !shouldCheckForUpdates(cache, Date.now(), UPDATE_CHECK_INTERVAL_MS)) return;
+    this._updateTimer = setTimeout(() => {
+      this._updateTimer = null;
+      void this.checkForUpdates({ silent: true });
+    }, AUTO_UPDATE_CHECK_DELAY_MS);
+  }
+
+  /**
+   * 检查 GitHub 最新 Release。
+   * - 手动调用失败会 toast；`silent` 为 true 时只更新设置页状态，不打扰用户。
+   * - 进行中重复调用直接忽略，避免并发请求。
+   */
+  public async checkForUpdates(options: { silent?: boolean } = {}): Promise<void> {
+    if (!this._mounted || this._updateChecking) return;
+    const silent = Boolean(options.silent);
+    this._updateChecking = true;
+    this._updateError = '';
+    this._renderUpdateState();
+    try {
+      const info = await fetchLatestRelease();
+      if (!this._mounted) {
+        this._updateChecking = false;
+        return;
+      }
+      const checkedAt = Date.now();
+      const result = evaluateUpdate(this._currentVersion(), { ...info, checkedAt });
+      saveUpdateCache({
+        latestVersion: info.latestVersion,
+        releaseUrl: info.releaseUrl,
+        downloadUrl: info.downloadUrl,
+        checkedAt,
+      });
+      this._updateResult = result;
+      this._updateError = '';
+      this._updateChecking = false;
+      this._renderUpdateState();
+      if (!silent) {
+        this._toastMessage(
+          result.hasUpdate ? `发现新版本 v${result.latestVersion}` : '当前已是最新版本',
+          'success',
+        );
+      }
+    } catch (error) {
+      this._updateChecking = false;
+      if (!this._mounted) return;
+      this._updateError = errorText(error);
+      this._renderUpdateState();
+      if (!silent) this._toastMessage(this._updateError, 'error');
+    }
+  }
+
+  private _openUpdateDownload(url: string): void {
+    if (!this._win) return;
+    try {
+      this._win.open(url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      this._toastMessage(`打开下载页失败：${errorText(error)}`, 'error');
+    }
+  }
+
+  private _renderUpdateState(): void {
+    const current = this._currentVersion();
+    const currentLabel = current ? `v${current}` : '未知';
+    let headerText = '检查更新';
+    let headerClass = 'uph-update-btn';
+    let headerTitle = '检查 GitHub Release 更新';
+    let statusText = `当前版本 ${currentLabel}，尚未检查更新`;
+    let statusClass = 'uph-update-status';
+    let settingsBtnText = '检查更新';
+
+    if (this._updateChecking) {
+      headerText = '检查中…';
+      headerClass += ' is-checking';
+      headerTitle = '正在检查更新…';
+      statusText = '正在检查更新…';
+      settingsBtnText = '检查中…';
+    } else if (this._updateError) {
+      headerTitle = this._updateError;
+      statusText = `检查更新失败：${this._updateError}`;
+      statusClass += ' is-error';
+    } else if (this._updateResult) {
+      const result = this._updateResult;
+      if (result.hasUpdate) {
+        headerText = '发现新版';
+        headerClass += ' has-update';
+        headerTitle = `发现新版本 v${result.latestVersion}，点击下载`;
+        statusText = `发现新版本 v${result.latestVersion}（当前 ${currentLabel}）`;
+        statusClass += ' is-update';
+        settingsBtnText = `下载新版 v${result.latestVersion}`;
+      } else {
+        headerText = '已是最新';
+        headerClass += ' is-latest';
+        headerTitle = `当前已是最新版本 v${result.latestVersion}`;
+        statusText = `已是最新版本（${currentLabel}）`;
+        statusClass += ' is-latest';
+      }
+    }
+
+    if (this._updateBtn) {
+      this._updateBtn.className = headerClass;
+      this._updateBtn.disabled = this._updateChecking;
+      this._updateBtn.title = headerTitle;
+      this._updateBtn.setAttribute('aria-label', headerTitle);
+    }
+    if (this._updateBtnLabel) this._updateBtnLabel.textContent = headerText;
+    if (this._settingsVersionValue) this._settingsVersionValue.textContent = currentLabel;
+    if (this._settingsUpdateStatus) {
+      this._settingsUpdateStatus.className = statusClass;
+      this._settingsUpdateStatus.textContent = statusText;
+      this._settingsUpdateStatus.title = statusText;
+    }
+    if (this._settingsUpdateBtn) {
+      this._settingsUpdateBtn.textContent = settingsBtnText;
+      this._settingsUpdateBtn.disabled = this._updateChecking;
     }
   }
 
@@ -3440,6 +3677,14 @@ export class WorkbenchUI {
         break;
       case 'hide':
         this.toggleVisible();
+        break;
+      case 'check-update':
+        if (this._updateChecking) break;
+        if (!this._updateError && this._updateResult?.hasUpdate) {
+          this._openUpdateDownload(this._updateResult.downloadUrl);
+        } else {
+          void this.checkForUpdates();
+        }
         break;
       case 'scan':
         void this._runAsync(() => this._runner.scan(false));
