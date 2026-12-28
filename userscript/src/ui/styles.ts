@@ -175,6 +175,18 @@ export const WORKBENCH_STYLES = String.raw`
   overflow: hidden;
 }
 
+/* 展开态品牌区以 0 为基准伸缩：标题可省略，但不能把右侧折叠 / 隐藏按钮挤到下一行 */
+.uph-panel:not(.is-collapsed) .uph-brand {
+  flex: 1 1 0;
+}
+
+@media (max-width: 384px) {
+  .uph-github-text,
+  .uph-update-text {
+    display: none;
+  }
+}
+
 /* 品牌 Squircle：20×20 黑曜石渐变 + 纯白一笔 U✓ + 冰蓝点 */
 .uph-brand-icon {
   display: inline-flex;
