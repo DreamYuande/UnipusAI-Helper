@@ -12,7 +12,7 @@
 > 本仓库 [DreamYuande/UnipusAI-Helper](https://github.com/DreamYuande/UnipusAI-Helper) 是 [YSJohnson/UnipusAI-Helper](https://github.com/YSJohnson/UnipusAI-Helper) 的修改版，目前仅维护 **油猴 / 脚本猫版（Userscript）**，已移除 Python 桌面版代码与文档。在原版基础上新增了 **DeepSeek ASR** 在线语音转写兼容（修改日期：2026-12-24）、**Cloudflare Workers AI** 整段语音转写与每日免费额度显示、已完成任务重做时被误跳过的修复、按模型能力选择的**思考强度**与思考 token 预算、正确率优先的提示词、**DeepSeek 官方 AI 与官方 ASR 复用同一个 API Key**、**脚本内检查更新**（标题栏/设置页按钮、扩展菜单命令与每日静默检查），以及**图文拖拽配对题**适配（SequencePc 行列表格，修改日期：2026-12-28）。依原项目许可证，本修改版继续以 [AGPLv3](LICENSE) 开源，并感谢上游原作者 YSJohnson 与上游贡献者。
 
 <p align="center">
-  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.2-007AFF"></a>
+  <a href="https://github.com/DreamYuande/UnipusAI-Helper/releases/latest/download/unipus-ai-helper.user.js"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.3-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <a href="https://github.com/DreamYuande/UnipusAI-Helper/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/DreamYuande/UnipusAI-Helper?label=Stars&color=yellow"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/DreamYuande/UnipusAI-Helper/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
@@ -181,12 +181,12 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ---
 
-## 最新更新 · v1.0.2
+## 最新更新 · v1.0.3
 
-适配 U校园「图文拖拽配对题」（SequencePc 行列表格），不再整题跳过。
+修复图文拖拽配对题（如 4-9 Collocation）按语义随意搭配导致答错的问题，并提升该题型正确率。
 
-- `[feat]` **图文拖拽配对**：识别左侧固定词与右侧可拖拽卡片，提示词改为按固定搭配 / 语义逐行匹配并只返回卡片字母序列；执行时调用页面自身 `SequencePc.moveCard(from, to)` 交换卡片并保存答案，失败不伪造顺序
-- 上一版（v1.0.1）已包含：标题栏「检查更新」胶囊错位修复；v1.0.0 已包含脚本内检查更新（标题栏/设置页按钮、扩展菜单与 24 小时静默检查）、学习时长「挂满后提交」及 1.0 正式版能力汇总
+- `[fix]` **图文拖拽配对正确率**：提示词不再只要求“语义或常见表达”，改为优先教材课文中出现过的固定搭配、其次英语中最常用最地道的搭配，并先全局匹配、再自检；解析教材名 / 单元 / Section 面包屑作为 `sequence_context` 注入提示，帮助模型定位课文
+- v1.0.2 已包含：识别 SequencePc 行列表格、调用页面自身 `moveCard(from, to)` 交换并保存答案，修复不支持该题型被跳过的问题；上一版（v1.0.1）已包含：标题栏「检查更新」胶囊错位修复；v1.0.0 已包含脚本内检查更新（标题栏/设置页按钮、扩展菜单与 24 小时静默检查）、学习时长「挂满后提交」及 1.0 正式版能力汇总
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)
 

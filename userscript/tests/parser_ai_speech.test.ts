@@ -25,7 +25,13 @@ import {
   splitNumberedAnswers,
   stripGivenPrefix,
 } from '../src/core/answerParser';
-import { VocabularyStore, PromptBuilder, OpenAICompatibleClient, type AiTransport } from '../src/api/aiClient';
+import {
+  SYSTEM_PROMPT,
+  VocabularyStore,
+  PromptBuilder,
+  OpenAICompatibleClient,
+  type AiTransport,
+} from '../src/api/aiClient';
 import {
   AudioTranscriber,
   SpeechSynthesizer,
@@ -494,6 +500,7 @@ describe('PromptBuilder', () => {
       q_type: QuestionType.SORTING,
       text: 'Match the collocation pairs by rearranging the words in the right column.',
       sequence_rows: ['casual', 'healthy', 'romantic'],
+      sequence_context: '新视野大学英语（第三版）读写思政数字课程2 Unit 4 Dance with love Section B 4-9 Collocation',
       options: [
         { letter: 'A', text: 'love' },
         { letter: 'B', text: 'personality' },
@@ -508,6 +515,15 @@ describe('PromptBuilder', () => {
     expect(prompt).toContain('不要按右侧卡片当前顺序作答');
     expect(prompt).not.toContain('请先在材料/转写中定位每个选项的原句');
     expect(prompt).toContain('图文拖拽配对题除外');
+    expect(prompt).toContain(
+      '【教材与单元定位】新视野大学英语（第三版）读写思政数字课程2 Unit 4 Dance with love Section B 4-9 Collocation',
+    );
+    expect(prompt).toContain('教材课文中出现过的固定搭配');
+    expect(prompt).toContain('最常用、最地道');
+    expect(prompt).toContain('临时拼出的组合');
+    expect(SYSTEM_PROMPT).toContain(
+      '图文拖拽配对题（教材搭配题）优先依据教材该单元课文中出现的固定搭配',
+    );
   });
 
   it('renders translation direction and multi-item suffix', () => {

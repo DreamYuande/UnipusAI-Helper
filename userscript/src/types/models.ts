@@ -132,6 +132,11 @@ export interface Question {
    * 不是按材料原文顺序重排。
    */
   sequence_rows?: string[];
+  /**
+   * 图文拖拽配对题的教材/单元定位（如「新视野大学英语… Unit 4 … Section B …」），
+   * 帮助模型回忆本单元课文中的固定搭配，而不是只按语义自由联想。
+   */
+  sequence_context?: string;
 }
 
 /** `Question.answer_count` 的 Python 语义：`blank_count or len(inputs)`。 */

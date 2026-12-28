@@ -3640,6 +3640,12 @@ describe('v2 question-type parity · batch 1', () => {
       )
       .join('');
     const { win, doc } = createWindow(`
+      <div class="layoutHeaderStyle--breadCrumbBox-rFgzd">
+        <span>新视野大学英语（第三版）读写思政数字课程2</span>
+        <span>Unit 4 Dance with love</span>
+        <span>Section B</span>
+        <span>4-9 Collocation</span>
+      </div>
       <div class="layout-direction-container">Match the collocation pairs by rearranging the words in the right column.</div>
       <div class="sequence-pc--sequence-container-33roc" id="seq">
         <table class="sequence-pc--sequence-table-1vFDc"><tbody>${rowsHtml}</tbody></table>
@@ -3694,6 +3700,9 @@ describe('v2 question-type parity · batch 1', () => {
     ]);
     expect(question.text).toContain('图文拖拽配对题');
     expect(question.text).toContain('Match the collocation pairs');
+    expect(question.sequence_context).toBe(
+      '新视野大学英语（第三版）读写思政数字课程2 Unit 4 Dance with love Section B 4-9 Collocation',
+    );
 
     const exec = new V2AnswerExecutor({ win, sleepFn: async () => undefined });
     expect(await exec.execute(question, 'C A B')).toBe(true);
@@ -3704,6 +3713,85 @@ describe('v2 question-type parity · batch 1', () => {
         (card) => card.caption,
       ),
     ).toEqual(['C', 'A', 'B']);
+  });
+
+  it('solves a six-card SequencePc target using successive React moveCard swaps', async () => {
+    const rowsHtml = [
+      ['1.', 'casual', 'A.', 'love'],
+      ['2.', 'healthy', 'B.', 'personality'],
+      ['3.', 'romantic', 'C.', 'relationship'],
+      ['4.', 'dynamic', 'D.', 'friends'],
+      ['5.', 'mature', 'E.', 'friendship'],
+      ['6.', 'mutual', 'F.', 'attraction'],
+    ]
+      .map(
+        ([number, left, caption, right]) => `
+        <tr>
+          <td><div class="html-view"><p><strong>${number}</strong>&nbsp;${left}</p></div></td>
+          <td><div class="sequence-pc-card--wrap"><div class="sequence-pc-card--item-3CfJy" draggable="true">
+            <div class="sequence-pc-card--caption-item-1Z3e-">${caption}</div>
+            <div class="html-view"><p>${right}</p></div>
+          </div></div></td>
+          <td></td>
+        </tr>`,
+      )
+      .join('');
+    const { win, doc } = createWindow(`
+      <div class="sequence-pc--sequence-container-33roc" id="seq">
+        <table class="sequence-pc--sequence-table-1vFDc"><tbody>${rowsHtml}</tbody></table>
+      </div>
+    `);
+    const root = doc.querySelector('#seq') as Element;
+    const holders = [...root.querySelectorAll('tbody > tr')].map(
+      (row) => row.querySelector('.sequence-pc-card--wrap') as Element,
+    );
+    const captionOf = (card: Element): string =>
+      (card.querySelector('[class*="sequence-pc-card--caption-item"]')?.textContent ?? '')
+        .replace(/[^A-Za-z]/g, '')
+        .toUpperCase();
+    const cardsNow = (): Element[] =>
+      holders.map((holder) => holder.querySelector('[class*="sequence-pc-card--item"]') as Element);
+    const calls: Array<[number, number]> = [];
+    const sequenceInstance = {
+      state: { cards: {} as Record<number, { caption: string }> },
+      moveCard(from: number, to: number) {
+        calls.push([from, to]);
+        const cards = cardsNow();
+        [cards[from], cards[to]] = [cards[to], cards[from]];
+        holders.forEach((holder, index) => holder.appendChild(cards[index]));
+        this.state.cards = cards.map((card) => ({ caption: captionOf(card) }));
+      },
+    };
+    const pageOwner = { _currentElement: { _owner: null }, _instance: null };
+    const sequenceOwner = {
+      _currentElement: { _owner: pageOwner, type: { displayName: 'SequencePc' } },
+      _instance: sequenceInstance,
+    };
+    const cardOwner = {
+      _currentElement: { _owner: sequenceOwner, type: { displayName: 'Card' } },
+      _instance: null,
+    };
+    (cardsNow()[0] as unknown as Record<string, unknown>)['__reactInternalInstance$test'] = {
+      _currentElement: { _owner: cardOwner },
+      _instance: null,
+    };
+
+    const question = new V2QuestionParser({ win }).parseAll(doc)[0];
+    expect(question.sequence_rows).toHaveLength(6);
+    const exec = new V2AnswerExecutor({ win, sleepFn: async () => undefined });
+    expect(await exec.execute(question, 'F E C B A D')).toBe(true);
+    expect(calls).toEqual([
+      [5, 0],
+      [4, 1],
+      [4, 3],
+      [5, 4],
+    ]);
+    expect(cardsNow().map(captionOf)).toEqual(['F', 'E', 'C', 'B', 'A', 'D']);
+    expect(
+      (sequenceInstance.state.cards as unknown as Array<{ caption: string }>).map(
+        (card) => card.caption,
+      ),
+    ).toEqual(['F', 'E', 'C', 'B', 'A', 'D']);
   });
 
   it('refuses to fake SequencePc order when React moveCard is unavailable', async () => {

@@ -319,6 +319,24 @@ function directionTextOf(doc: Document): string {
   return extractDirectionsFromPage(doc);
 }
 
+/** 页头面包屑（教材名 / 单元 / Section / 题号标题），用于教材固定搭配题的定位提示。 */
+function pageContextTextOf(doc: Document): string {
+  const box = doc.querySelector(
+    '[class*="breadCrumbBox"], [class*="bread-crumb"], [class*="breadcrumb"]',
+  );
+  let text = '';
+  if (box) {
+    const leaves = [...box.querySelectorAll('li, a, span, p')]
+      .filter((el) => !el.children.length)
+      .map((el) => cleanText(textOf(el)))
+      .filter(Boolean);
+    text = cleanText(leaves.join(' ')) || cleanText(textOf(box));
+  }
+  const title = cleanText(String(doc.title ?? ''));
+  if (title && !text.includes(title)) text = text ? `${title} ${text}` : title;
+  return text.slice(0, 240);
+}
+
 const LISTENING_KEYWORDS = [
   'listen',
   'audio',
@@ -2188,8 +2206,9 @@ export class V2QuestionParser {
       };
     });
     const directions = directionTextOf(container.ownerDocument);
+    const sequenceContext = pageContextTextOf(container.ownerDocument);
     const stem =
-      '图文拖拽配对题：请将右侧可拖拽卡片移到左侧每一行的正确位置，使左右词语组成正确搭配';
+      '图文拖拽配对题：请将右侧可拖拽卡片移到左侧每一行的正确位置，组成教材课文中的固定搭配';
     return {
       number: 0,
       text: directions ? `${directions}\n${stem}` : stem,
@@ -2198,6 +2217,7 @@ export class V2QuestionParser {
       options,
       group: root,
       sequence_rows: sequenceRows,
+      ...(sequenceContext ? { sequence_context: sequenceContext } : {}),
     };
   }
 
