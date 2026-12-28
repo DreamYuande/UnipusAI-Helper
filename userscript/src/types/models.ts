@@ -126,6 +126,12 @@ export interface Question {
   needs_speech_script?: boolean;
   /** Python 侧是 property；TS 侧允许显式覆盖（不填时按 blank_count/inputs 推导）。 */
   answer_count?: number;
+  /**
+   * 图文拖拽配对题（SequencePc）左侧固定项，按行号顺序保存。
+   * 有值时 `SORTING` 的作答语义是「按左侧行号返回右侧卡片字母序列」，
+   * 不是按材料原文顺序重排。
+   */
+  sequence_rows?: string[];
 }
 
 /** `Question.answer_count` 的 Python 语义：`blank_count or len(inputs)`。 */

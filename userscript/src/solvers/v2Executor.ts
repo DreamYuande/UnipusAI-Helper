@@ -287,6 +287,74 @@ function sortingItemElements(wrapper: Element): Element[] {
   return items.sort(compareDocumentOrder);
 }
 
+/** 图文拖拽配对题根容器（`sequence-pc--sequence-container-*`）。 */
+function sequenceContainerOf(wrapper: Element): Element | null {
+  if (/sequence-pc--sequence-container/.test(classOf(wrapper))) return wrapper;
+  return wrapper.querySelector('[class*="sequence-pc--sequence-container"]') ?? null;
+}
+
+interface SequenceMoveInstance {
+  moveCard(from: number, to: number): void;
+  state?: { cards?: unknown };
+}
+
+interface LegacyReactOwner {
+  _currentElement?: { _owner?: LegacyReactOwner | null };
+  _instance?: unknown;
+}
+
+function asSequenceMoveInstance(value: unknown): SequenceMoveInstance | null {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as { moveCard?: unknown; state?: { cards?: unknown } };
+  if (typeof candidate.moveCard !== 'function') return null;
+  // 真机 React 0.14 的 SequencePc 初始 state.cards 是类数组对象 `{0:..., 1:...}`，
+  // 第一次 moveCard 之后才变成真正的数组，因此这里不能要求 Array.isArray。
+  if (candidate.state && typeof candidate.state === 'object' && candidate.state.cards != null) {
+    if (typeof candidate.state.cards !== 'object') return null;
+  }
+  return candidate as SequenceMoveInstance;
+}
+
+/**
+ * 在卡片 DOM 上寻找 `SequencePc` 实例的 `moveCard(from, to)`。
+ * 兼容旧版 React 0.14（`__reactInternalInstance$` + `_currentElement._owner._instance`）
+ * 与新版 fiber（`__reactFiber$` + `return.stateNode`）。
+ */
+function sequenceMoveInstance(root: Element): SequenceMoveInstance | null {
+  const card = root.querySelector('[class*="sequence-pc-card--item"]');
+  if (!card) return null;
+  const record = card as unknown as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!key.startsWith('__reactInternalInstance$') && !key.startsWith('__reactFiber$')) continue;
+    const found = record[key];
+    if (!found || typeof found !== 'object') continue;
+    if (key.startsWith('__reactInternalInstance$')) {
+      let owner = (found as { _currentElement?: { _owner?: LegacyReactOwner | null } })
+        ._currentElement?._owner;
+      let guard = 0;
+      while (owner && guard < 40) {
+        const instance = asSequenceMoveInstance(owner._instance);
+        if (instance) return instance;
+        owner = owner._currentElement?._owner ?? null;
+        guard += 1;
+      }
+    }
+    let fiber = found as { return?: unknown; stateNode?: unknown } | null;
+    let depth = 0;
+    while (fiber && typeof fiber === 'object' && depth < 80) {
+      const instance = asSequenceMoveInstance(
+        (fiber as { stateNode?: unknown }).stateNode,
+      );
+      if (instance) return instance;
+      fiber = (fiber as { return?: unknown }).return as
+        | { return?: unknown; stateNode?: unknown }
+        | null;
+      depth += 1;
+    }
+  }
+  return null;
+}
+
 /**
  * 排序项字母：只看 DOM 现况。
  *
@@ -1544,6 +1612,10 @@ export class V2AnswerExecutor {
     if (!wrapper) return false;
     const target = this._sortingTarget(question, answer);
     if (!target.length) return false;
+    const sequenceRoot = sequenceContainerOf(wrapper);
+    if (sequenceRoot) {
+      return this._fillSequenceMatchAsync(sequenceRoot, target, signal);
+    }
     if (this._domSortingOrder(wrapper).join('') === target.join('')) return true;
 
     // 1) React fiber `onSortEnd`（逐次移动 + 重渲染等待）
@@ -1622,6 +1694,58 @@ export class V2AnswerExecutor {
     }
     const verified = this._domSortingOrder(wrapper).join('') === target.join('');
     if (!verified) this.log('  排序题未能确认最终顺序，保留未完成');
+    return verified;
+  }
+
+  /** 图文拖拽配对题：DOM 现况里每张卡片的字母（A/B/C…）。 */
+  private _sequenceLiveOrder(root: Element): string[] {
+    return [...root.querySelectorAll('[class*="sequence-pc-card--item"]')].map((card, index) => {
+      const caption = card.querySelector('[class*="sequence-pc-card--caption-item"]');
+      const raw = textOf(caption).replace(/[.、)\]]/g, '').trim();
+      if (/^[A-Za-z]$/.test(raw)) return raw.toUpperCase();
+      return liveLetterOf(card, index);
+    });
+  }
+
+  /**
+   * 用 SequencePc 自己的 `moveCard(from, to)` 逐次交换卡片：它会 `setState` 并调用
+   * `saveAnswer`，因此页面顺序与平台保存的 student_answers 一起更新。
+   * 不伪造 DOM 顺序（React 重渲染会覆盖），每次移动后等 80ms 重读 DOM。
+   */
+  private async _fillSequenceMatchAsync(
+    root: Element,
+    target: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const instance = sequenceMoveInstance(root);
+    if (!instance) {
+      this.log('  图文拖拽配对题未找到 React moveCard 入口，保留未完成');
+      return false;
+    }
+    for (let attempt = 0; attempt < target.length * 2; attempt += 1) {
+      if (signal?.aborted) return false;
+      const current = this._sequenceLiveOrder(root);
+      if (current.join('') === target.join('')) return true;
+      const move = this._sortingMoveTarget(current, target);
+      if (!move) return false;
+      try {
+        instance.moveCard(move.oldIndex, move.newIndex);
+      } catch {
+        return false;
+      }
+      const before = current.join('');
+      try {
+        await this._sleepMs(80, signal);
+      } catch {
+        return false;
+      }
+      if (this._sequenceLiveOrder(root).join('') === before) {
+        this.log('  图文拖拽配对题重排后页面未更新，保留未完成');
+        return false;
+      }
+    }
+    const verified = this._sequenceLiveOrder(root).join('') === target.join('');
+    if (!verified) this.log('  图文拖拽配对题未能达到目标顺序，保留未完成');
     return verified;
   }
 

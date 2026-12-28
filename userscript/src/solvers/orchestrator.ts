@@ -942,23 +942,6 @@ export class TaskOrchestrator {
         };
       }
 
-      // 图文拖拽配对题（sequence-pc--sequence-container-*）：无文本身份标识且需视觉匹配，不误当纯视频提交。
-      if (doc.querySelector('[class*="sequence-pc--sequence-container"]')) {
-        const next =
-          page < maxPages - 1 ? findNextPageButton(doc) ?? findNextUncompletedCircle() : null;
-        if (next) {
-          this._log('检测到图文拖拽配对题，暂不支持自动作答，跳过并切换下一题', 'warning');
-          if (await switchSubpage(next)) continue;
-        }
-        this._log('检测到图文拖拽配对题，暂不支持自动作答，跳过处理', 'warning');
-        return {
-          outcome: 'skipped_unsupported',
-          reason: '图文拖拽配对题暂不支持自动作答',
-          pages,
-          question_types: questionTypes,
-        };
-      }
-
       // 首屏没有任何题目时，先区分「纯展示页」与「容器尚未渲染」
       // iTest 单元测试页面若弹出了「加载成功！点击确定开始考试」，先点确定
       const loadSuccess = doc.querySelector('#load-success');
@@ -1075,26 +1058,11 @@ export class TaskOrchestrator {
           this._log('页面存在未解析的交互容器，安全中止且不提交', 'error');
           return { outcome: 'error', reason: '解析不完整' };
         }
-        // 首屏容器异步挂载后，重新检查「首次提交时间 / 已完成页签 / 图文拖拽配对」避免重做已提交页
+        // 首屏容器异步挂载后，重新检查「首次提交时间 / 已完成页签」避免重做已提交页
         if (isCurrentSubpageDone()) {
           const skipped = await skipDoneSubpage();
           if (skipped === 'continued') continue;
           return skipped;
-        }
-        if (doc.querySelector('[class*="sequence-pc--sequence-container"]')) {
-          const next =
-            page < maxPages - 1 ? findNextUncompletedCircle() ?? findNextPageButton(doc) : null;
-          if (next) {
-            this._log('检测到图文拖拽配对题，暂不支持自动作答，跳过并切换下一题', 'warning');
-            if (await switchSubpage(next)) continue;
-          }
-          this._log('检测到图文拖拽配对题，暂不支持自动作答，跳过处理', 'warning');
-          return {
-            outcome: 'skipped_unsupported',
-            reason: '图文拖拽配对题暂不支持自动作答',
-            pages,
-            question_types: questionTypes,
-          };
         }
       }
 
@@ -2044,6 +2012,11 @@ export class TaskOrchestrator {
 
   private _parseQuestionAnswer(question: Question, answer: string): string {
     const name = questionTypeName(question);
+    if (name === 'SORTING' && Array.isArray(question.sequence_rows) && question.sequence_rows.length) {
+      // 图文拖拽配对题：模型可能返回单行字母序列（C A B）或逐行编号（1. C 2. A 3. B），
+      // 交给 parseSortingOrder 统一解析，不能在这里按题号截成第一个字母。
+      return String(answer ?? '').trim();
+    }
     if (['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'SORTING'].includes(name)) {
       return (
         extractAnswerByNumber(answer, question.number) ||

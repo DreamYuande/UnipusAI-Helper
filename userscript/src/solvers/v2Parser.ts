@@ -1031,6 +1031,12 @@ export class V2QuestionParser {
         element.querySelector('.sequence-view, .sortable-list-wrapper'),
       ),
     );
+    // 8b. 图文拖拽配对（SequencePc）：卡片可拖拽但没有 input/radio，整块作为一道 SORTING 解析
+    containers.push(
+      queryAll(target, '[class*="sequence-pc--sequence-container"]', this.win).filter((element) =>
+        Boolean(element.querySelector('[class*="sequence-pc-card--item"]')),
+      ),
+    );
     // 9. 独立选择题（全页 `.question-common-abs-reply > .question-common-abs-choice` ≥ 2，
     //    对齐 Python `1422-1440`；单个 reply 内嵌多 choice 时退回 choice 列表）
     const allChoiceNodes = queryAll(
@@ -2128,6 +2134,73 @@ export class V2QuestionParser {
     };
   }
 
+  /**
+   * 图文拖拽配对题（CSS Modules `sequence-pc--sequence-container-*`）。
+   * 每行左侧是固定词，右侧是一张可拖拽卡片（A/B/C… + 单词）；解析成 SORTING，
+   * 用 `sequence_rows` 与右侧卡片选项交给模型做语义/固定搭配匹配。
+   */
+  private _parseSequenceMatch(container: Element): ParseResult {
+    const root = container.matches?.('[class*="sequence-pc--sequence-container"]')
+      ? container
+      : container.querySelector?.('[class*="sequence-pc--sequence-container"]');
+    if (!root) return null;
+    const table =
+      root.querySelector('table[class*="sequence-pc--sequence-table"]') ??
+      root.querySelector('table');
+    if (!table) return null;
+    const rows = [...table.querySelectorAll('tbody > tr')];
+    if (rows.length < 2) return null;
+    const sequenceRows: string[] = [];
+    const cardEls: Element[] = [];
+    for (const row of rows) {
+      const cells = [...row.children].filter((cell) =>
+        /^(TD|TH)$/.test(cell.tagName),
+      );
+      if (!cells.length) continue;
+      const left = cleanText(textOf(cells[0]))
+        .replace(/^\s*\d+\s*[.、)\]]\s*/, '')
+        .trim();
+      const card = row.querySelector('[class*="sequence-pc-card--item"]');
+      if (!left && !card) continue;
+      sequenceRows.push(left);
+      if (card) cardEls.push(card);
+    }
+    if (cardEls.length < 2 || cardEls.length !== sequenceRows.length) return null;
+    const options: OptionItem[] = cardEls.map((card, index) => {
+      const caption = card.querySelector('[class*="sequence-pc-card--caption-item"]');
+      let letter = cleanText(textOf(caption)).replace(/[.、)\]]/g, '').trim();
+      if (!/^[A-Za-z]$/.test(letter)) {
+        const match = /^([A-Za-z])[\s.、)\]]*/.exec(cleanText(textOf(card)));
+        letter = match ? match[1] : String.fromCharCode(65 + index);
+      }
+      const normalized = letter.toUpperCase();
+      // 解析与执行共用同一份字母真源（`v2Executor.optionLetter` 读 `__letter`）
+      (card as unknown as { __letter?: string }).__letter = normalized;
+      const body = cleanText(textOf(card)).replace(
+        new RegExp(`^${normalized}\\s*[.、)\\]:：]?\\s*`, 'i'),
+        '',
+      );
+      return {
+        letter: normalized,
+        text: body,
+        element: card,
+        is_selected: false,
+      };
+    });
+    const directions = directionTextOf(container.ownerDocument);
+    const stem =
+      '图文拖拽配对题：请将右侧可拖拽卡片移到左侧每一行的正确位置，使左右词语组成正确搭配';
+    return {
+      number: 0,
+      text: directions ? `${directions}\n${stem}` : stem,
+      q_type: QuestionType.SORTING,
+      element: root,
+      options,
+      group: root,
+      sequence_rows: sequenceRows,
+    };
+  }
+
   private _parseVocabularyFlashcard(container: Element): ParseResult {
     const flashcardSelector =
       '.vocaluarContaner, .vocContainer, .vocabulary-flashcard, .flashcard-container, .vocActions, .vocabulary-actions';
@@ -2937,6 +3010,7 @@ export class V2QuestionParser {
       () => this._parseSelfCheck(container),
       () => this._parseEvaluation(container),
       () => this._parseSorting(container),
+      () => this._parseSequenceMatch(container),
       () => this._parseVocabularyFlashcard(container),
       () => this._parseVocabularyTest(container, extractOptions(container, this.win)),
       () => this._parseDropdown(container),

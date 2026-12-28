@@ -3,7 +3,7 @@
 纯浏览器运行的 U校园 AI 版自动化学习助手：**无需 Python、无需 Selenium、无需驱动与本机端口**，安装一个
 `.user.js` 即可在 U校园 AI 版网页里使用磨砂悬浮工作台完成扫描、批量处理与控分。
 
-- 当前版本：`v1.0.1`（[更新日志](../CHANGELOG.md)）
+- 当前版本：`v1.0.2`（[更新日志](../CHANGELOG.md)）
 - 成品文件：`dist/unipus-ai-helper.user.js`（构建产物，直接安装这个文件）
 - 源码目录：`userscript/`（TypeScript + esbuild + vitest）
 
@@ -61,6 +61,8 @@ Chrome / Edge 需先在扩展详情页打开「允许访问文件 URL」，然�
   `course-v3`（`ipub.unipus.cn` 子框架，父页面通过 `postMessage` 桥接）。
 - **官方答案接口优先**：客观题优先拉取平台官方答案，命中即跳过原文读取、音频转写与 AI 调用；
   未命中的题目自动回落到大模型。
+- **图文拖拽配对题**：识别 SequencePc 行列表格（左侧固定词、右侧可拖拽卡片），AI 按固定搭配 / 语义
+  逐行匹配并返回卡片字母序列，执行时通过页面自身 `SequencePc.moveCard` 交换卡片并保存答案。
 - **OpenAI 兼容大模型**：任意 OpenAI 兼容接口（自建网关、公益站、官方 API 均可），
   设置页内置「测试接口」一键连通性检测。
 - **虚拟麦克风注入**：把题目原声或 TTS 合成音频写入 `MediaStream`，直接喂给网页录音器，
@@ -93,6 +95,7 @@ Chrome / Edge 需先在扩展详情页打开「允许访问文件 URL」，然�
 | 教材图片 | **图片直取**：直接读取页面图片并转为 data URL 交给多模态模型，无需落盘 / 截图工具 |
 | 跨页续跑 | `GM_setValue` 会话 + 标签页心跳独占，断点续跑 |
 | 连接复用 | AI 与 STT 均为 DeepSeek 官方接口时，STT Key 留空即可复用上方 API Key |
+| 图文拖拽配对 | 读取左侧固定行与右侧可拖拽卡片，AI 按左侧行号返回卡片字母，通过 `SequencePc.moveCard` 交换并保存 |
 | 更新检查 | 标题栏与设置页按钮、扩展菜单命令、启动后每 24 小时静默检查，发现新版一键打开下载 |
 | 配置存储 | `GM_getValue('unipus.config.v1')`（可导出 JSON） |
 

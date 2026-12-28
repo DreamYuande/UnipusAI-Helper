@@ -299,7 +299,7 @@ export class PromptBuilder {
       lines.push(
         '【核对要求】作答前逐题回到材料原文核对：选择题排除与原文矛盾的选项；' +
           '填空题逐空定位原句并抄写缺失词，不要添加修饰词，' +
-          '排序题按各选项在原文中首次出现的先后排列。',
+          '排序题按各选项在原文中首次出现的先后排列（图文拖拽配对题除外：按左侧词与右侧卡片的语义或固定搭配逐项匹配）。',
       );
       lines.push('');
     }
@@ -458,6 +458,25 @@ export class PromptBuilder {
   }
 
   private buildSorting(question: Question): string[] {
+    if (Array.isArray(question.sequence_rows) && question.sequence_rows.length) {
+      const prompts = question.sequence_rows;
+      const options = question.options ?? [];
+      const sample = options.slice(0, Math.min(4, options.length)).map((option) => option.letter).join(' ');
+      const lines = [
+        `${question.number}. 【图文拖拽配对题】${question.text}`,
+        '   请为左侧每一项选出搭配最合适的右侧卡片（把卡片拖到对应行），每张卡片恰好使用一次。',
+        '   要根据固定搭配、常见表达或语义关系逐项判断；不要按右侧卡片当前顺序作答。',
+        '   【左侧固定项（行号顺序）】',
+        ...prompts.map((text, index) => `   ${index + 1}. ${text}`),
+        '   【右侧可拖拽卡片（字母为卡片标识，顺序随机）】',
+        ...options.map((option) => `   ${option.letter}. ${option.text}`),
+        '',
+        '   要求：只返回按左侧行号 1、2、3… 顺序排列的右侧卡片字母，每个字母恰好出现一次。',
+        `   格式如：${sample || 'C A B D'}（仅为格式示例，不代表正确答案），不要返回解释。`,
+        '',
+      ];
+      return lines;
+    }
     const lines = [
       `${question.number}. 【排序题】${question.text}`,
       '   请先在材料/转写中定位每个选项的原句，再按原句首次出现的先后排序。',
@@ -862,7 +881,10 @@ export class PromptBuilder {
       );
     }
     if (typeCounts.has('MY_VOICE_TEXT')) lines.push('My voice文字作答: 1. 英文介绍内容（500字符以内）');
-    if (typeCounts.has('SORTING')) lines.push('排序题: 按题号返回排序后的字母，如：1. B E A D C F');
+    if (typeCounts.has('SORTING'))
+      lines.push(
+        '排序题: 按题号返回排序后的字母，如：1. B E A D C F（图文拖拽配对题按左侧行号返回对应的卡片字母）',
+      );
     if (typeCounts.has('MATCHING')) lines.push('匹配题: 每空一个字母，格式：1. B 2. A 3. F（不要写单词）');
     if (typeCounts.has('PARAGRAPH_MATCH')) {
       lines.push('段落信息匹配: 1. H 2. N ...（只填段落字母，同一段可重复）');

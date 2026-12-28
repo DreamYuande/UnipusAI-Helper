@@ -488,6 +488,28 @@ describe('PromptBuilder', () => {
     expect(prompt).toContain('连线匹配: 提示序号配选项字母');
   });
 
+  it('renders drag-match sequence rows with row-based matching prompt', () => {
+    const sequence = question({
+      number: 10,
+      q_type: QuestionType.SORTING,
+      text: 'Match the collocation pairs by rearranging the words in the right column.',
+      sequence_rows: ['casual', 'healthy', 'romantic'],
+      options: [
+        { letter: 'A', text: 'love' },
+        { letter: 'B', text: 'personality' },
+        { letter: 'C', text: 'relationship' },
+      ],
+    });
+    const prompt = new PromptBuilder().build([sequence]);
+    expect(prompt).toContain('【图文拖拽配对题】');
+    expect(prompt).toContain('1. casual');
+    expect(prompt).toContain('B. personality');
+    expect(prompt).toContain('只返回按左侧行号');
+    expect(prompt).toContain('不要按右侧卡片当前顺序作答');
+    expect(prompt).not.toContain('请先在材料/转写中定位每个选项的原句');
+    expect(prompt).toContain('图文拖拽配对题除外');
+  });
+
   it('renders translation direction and multi-item suffix', () => {
     const translation = question({
       number: 10,

@@ -5,8 +5,8 @@
 
 export const site = {
   name: 'UnipusAI-Helper',
-  version: 'v1.0.1',
-  versionLabel: 'v1.0.1',
+  version: 'v1.0.2',
+  versionLabel: 'v1.0.2',
   license: 'AGPLv3',
   repoUrl: 'https://github.com/DreamYuande/UnipusAI-Helper',
   installUrl:
@@ -34,7 +34,7 @@ export const navItems = [
 ] as const;
 
 export const heroCopy = {
-  status: 'Userscript v1.0.1',
+  status: 'Userscript v1.0.2',
   titleLineOne: 'UnipusAI-Helper',
   titleLineTwoBefore: 'U校园全自动',
   titleGradient: '学习助手',
@@ -52,8 +52,8 @@ export interface ReadmeBadge {
 
 export const readmeBadges: readonly ReadmeBadge[] = [
   {
-    alt: 'Userscript v1.0.1',
-    src: 'https://img.shields.io/badge/userscript-v1.0.1-007AFF',
+    alt: 'Userscript v1.0.2',
+    src: 'https://img.shields.io/badge/userscript-v1.0.2-007AFF',
     href: site.releasesUrl,
   },
   {
@@ -195,6 +195,7 @@ export const questionCategories: QuestionCategory[] = [
       '人物 / 信息匹配',
       '段落信息匹配',
       '拖拽排序',
+      '图文拖拽配对',
       'React Flow 连线匹配',
     ],
   },
